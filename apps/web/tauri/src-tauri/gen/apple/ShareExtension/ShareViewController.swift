@@ -4,12 +4,12 @@ import UniformTypeIdentifiers
 import os
 
 /// Counts and outcomes only: shared content and file names stay out of the log.
-private let log = Logger(subsystem: "com.macro.app.prod.ShareExtension", category: "share")
+private let log = Logger(subsystem: "ai.riventic.macroapp.ShareExtension", category: "share")
 
 class ShareViewController: UIViewController {
 
-    private let appGroupId = "group.com.macro.app.prod"
-    private let appURLScheme = "macro"
+    private let appGroupId = "group.ai.riventic.macroapp"
+    private let appURLScheme = "riventic-macro"
     /// How long to wait for iOS to report whether it opened Macro before
     /// telling the person to open it themselves.
     private let openResultTimeout: TimeInterval = 5

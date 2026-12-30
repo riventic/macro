@@ -1,4 +1,4 @@
-package com.macro.workspace.mobile
+package ai.riventic.macroapp
 
 import android.os.Bundle
 import android.content.Context

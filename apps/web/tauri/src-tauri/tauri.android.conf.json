@@ -6,44 +6,17 @@
     }
   },
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Macro",
-  "identifier": "com.macro.workspace.mobile",
+  "productName": "Riventic Macro",
+  "identifier": "ai.riventic.macroapp",
   "plugins": {
     "deep-link": {
       "mobile": [
         {
           "scheme": [
-            "macro"
+            "riventic-macro"
           ],
           "host": "app",
           "appLink": false
-        },
-        {
-          "host": "macro.com",
-          "path": [
-            "/app"
-          ],
-          "pathPrefix": [
-            "/app/"
-          ]
-        },
-        {
-          "host": "dev.macro.com",
-          "path": [
-            "/app"
-          ],
-          "pathPrefix": [
-            "/app/"
-          ]
-        },
-        {
-          "host": "staging.macro.com",
-          "path": [
-            "/app"
-          ],
-          "pathPrefix": [
-            "/app/"
-          ]
         }
       ]
     }
@@ -51,7 +24,7 @@
   "app": {
     "windows": [
       {
-        "title": "Macro",
+        "title": "Riventic Macro",
         "width": 800,
         "height": 600,
         "resizable": true,

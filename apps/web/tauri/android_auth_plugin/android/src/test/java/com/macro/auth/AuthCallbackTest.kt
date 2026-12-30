@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuthCallbackTest {
-    private val expected = "macro://android-auth/123e4567-e89b-42d3-a456-426614174000"
+    private val expected = "riventic-macro://android-auth/123e4567-e89b-42d3-a456-426614174000"
 
     @Test fun acceptsOnlyTheCurrentAttempt() {
         assertTrue(AuthCallback.matches(expected, "$expected?token=one-time-code"))
@@ -23,7 +23,7 @@ class AuthCallbackTest {
     }
 
     @Test fun rejectsInvalidExpectedCallbacks() {
-        assertFalse(AuthCallback.isExpectedUrl("macro://android-auth/fixed"))
+        assertFalse(AuthCallback.isExpectedUrl("riventic-macro://android-auth/fixed"))
         assertFalse(AuthCallback.isExpectedUrl("$expected?token=old"))
         assertFalse(AuthCallback.isExpectedUrl("$expected#fragment"))
     }
