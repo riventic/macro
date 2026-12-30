@@ -1,5 +1,5 @@
-python-dotenv
+python-dotenv==1.2.4
 livekit-agents[silero]==1.9.1
-httpx
+httpx==0.28.1
 resemblyzer==0.1.4
 setuptools==84.2.1
