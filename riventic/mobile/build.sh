@@ -3,16 +3,24 @@ set -euo pipefail
 cd "$(dirname "$0")/../../apps/web"
 : "${RIVENTIC_ORIGIN:?Set the HTTPS origin of the workspace}"
 [[ "$RIVENTIC_ORIGIN" =~ ^https://[a-z0-9]+([.-][a-z0-9]+)+$ ]] || exit 2
-export RIVENTIC_HOST="${RIVENTIC_ORIGIN#https://}"
+
 export VITE_RIVENTIC_ORIGIN="$RIVENTIC_ORIGIN" VITE_FEATURE_FLAGS_SOURCE=flagpig
 export VITE_AI_EDITING_WORKER_URL="$RIVENTIC_ORIGIN/ai-editing"
 case "$1" in
   web)
+    export VITE_RIVENTIC_REVISION
+    VITE_RIVENTIC_REVISION=$(git rev-parse HEAD)
+    unset VITE_OTEL_EXPORTER_URL VITE_POSTHOG_API_KEY VITE_SEGMENT_WRITE_KEY VITE_ENABLE_BROWSER_OTEL
     just build-tauri
+    printf '%s\n' "$RIVENTIC_ORIGIN" > dist/workspace-origin.txt
     exit ;;
   ios|simulator|android) ;;
   *) exit 2 ;;
 esac
+if [[ "$(cat dist/workspace-origin.txt)" != "$RIVENTIC_ORIGIN" ]]; then
+  echo "Build the web bundle for this workspace first." >&2
+  exit 1
+fi
 test -s dist/index.html
 test -s dist/bundle-manifest.json
 cd tauri/src-tauri

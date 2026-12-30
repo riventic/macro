@@ -11,7 +11,7 @@ This fork builds nine OCI images, the Android APK and the iOS beta from a single
 
 ## Internal beta
 
-Use a clean checkout. Use the root Bun version, Rust 1.94.0, Tauri CLI 2.11.3, just, jq, wasm-pack 0.15.1, wasm-bindgen-cli 0.2.126 and the repository's mj wrapper. Install the Rust targets for wasm and the native platform. See [Android prerequisites](../docs/development/android.md) for SDK requirements. For iOS use Xcode with the iPhoneOS SDK, CocoaPods and the team assigned to the app.
+Use a clean checkout. Use the root Bun version, Rust 1.94.0 with llvm-tools, Tauri CLI 2.11.3, just, jq, wasm-pack 0.15.1, wasm-bindgen-cli 0.2.126 and the repository's mj wrapper. Install the Rust targets for wasm and the native platform. See [Android prerequisites](../docs/development/android.md) for SDK requirements. For iOS use Xcode with the iPhoneOS SDK, CocoaPods and the team assigned to the app.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

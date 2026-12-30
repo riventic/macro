@@ -23,22 +23,16 @@ export function MobileAuthWelcome() {
         <Surface depth={1}>
           <div class="flex flex-col items-center gap-2 py-10">
             <LogoIcon class="size-20 text-ink" />
-            <div class="text-lg font-medium">
-              {import.meta.env.VITE_RIVENTIC_ORIGIN
-                ? 'Riventic Macro'
-                : 'Welcome to Macro'}
-            </div>
+            <div class="text-lg font-medium">Welcome to Macro</div>
           </div>
           <div class="flex flex-col gap-3 px-8 pb-8">
-            {!import.meta.env.VITE_RIVENTIC_ORIGIN && (
-              <Button
-                variant="secondary"
-                size="xl"
-                onClick={() => navigate('/onboarding')}
-              >
-                Create new account
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              size="xl"
+              onClick={() => navigate('/onboarding')}
+            >
+              Create new account
+            </Button>
             <Button
               variant="secondary"
               size="xl"

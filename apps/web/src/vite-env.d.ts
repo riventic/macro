@@ -5,6 +5,8 @@ interface ImportMetaEnv {
   readonly __LOCAL_JWT__: string;
   readonly __GIT_BRANCH__: string;
 
+  readonly VITE_RIVENTIC_ORIGIN?: string;
+  readonly VITE_RIVENTIC_REVISION?: string;
   readonly VITE_SEGMENT_WRITE_KEY: string;
   readonly VITE_POSTHOG_API_KEY: string;
 

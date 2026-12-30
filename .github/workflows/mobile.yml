@@ -57,7 +57,7 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown,${{ matrix.target }}
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools --target wasm32-unknown-unknown,${{ matrix.target }}
           cargo install --locked just@1.59.0 wasm-pack@0.15.1 wasm-bindgen-cli@0.2.126
           cargo install --locked tauri-cli@2.11.3 --no-default-features --features rustls
           cargo install --locked --path tooling/mj

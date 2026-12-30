@@ -48,6 +48,7 @@ export function MobileEmailSignupRedirect() {
 }
 
 export function WelcomePage() {
+  if (import.meta.env.VITE_RIVENTIC_ORIGIN) return <Login />;
   return isNativeMobilePlatform() ? <MobileAuthWelcome /> : <Login />;
 }
 
