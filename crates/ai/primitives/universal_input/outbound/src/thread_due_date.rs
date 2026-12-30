@@ -114,7 +114,7 @@ impl ThreadFactExtractor for AgentThreadFactExtractor {
         name = "universal_input.thread_facts",
         skip_all,
         err,
-        fields(gen_ai.request.model = super::EXTRACTION_MODEL)
+        fields(gen_ai.request.model = super::extraction_model())
     )]
     async fn extract_thread_facts(
         &self,
@@ -134,7 +134,7 @@ impl ThreadFactExtractor for AgentThreadFactExtractor {
             usage: Mutex::new(None),
         };
         let result = complete_with_history_and_params(
-            super::EXTRACTION_MODEL,
+            super::extraction_model(),
             &system,
             vec![Message::user(Self::model_input(request))],
             Some(json!({

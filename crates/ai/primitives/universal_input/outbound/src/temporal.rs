@@ -116,7 +116,7 @@ pub(super) fn require_explicit_fields(value: &mut Value) {
 }
 
 impl TemporalExtractor for AgentTemporalExtractor {
-    #[tracing::instrument(name = "universal_input.temporal", skip_all, err, fields(intent = ?input.intent, model = super::EXTRACTION_MODEL, input.prompt_version = universal_input_core::telemetry::PROMPT_VERSION, input.recipe_version = universal_input_core::telemetry::RECIPE_VERSION))]
+    #[tracing::instrument(name = "universal_input.temporal", skip_all, err, fields(intent = ?input.intent, model = super::extraction_model(), input.prompt_version = universal_input_core::telemetry::PROMPT_VERSION, input.recipe_version = universal_input_core::telemetry::RECIPE_VERSION))]
     async fn extract_temporal(
         &self,
         input: &ExtractInputRequest,
@@ -133,7 +133,7 @@ impl TemporalExtractor for AgentTemporalExtractor {
             description: None,
         })
         .map_err(|_| InputError::Extraction)?;
-        let result = complete_with_history_and_params(super::EXTRACTION_MODEL, &system,
+        let result = complete_with_history_and_params(super::extraction_model(), &system,
             vec![Message::user(json!({"draft":input.text}).to_string())],
             Some(json!({ "reasoning_effort":"none", "temperature":0, "max_tokens":1500,
                 "response_format":{"type":"json_schema","json_schema":{"name":"TemporalExpression","strict":true,"schema":schema}}

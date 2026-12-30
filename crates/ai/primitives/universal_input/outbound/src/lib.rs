@@ -17,7 +17,22 @@ use universal_input_core::{
 };
 use {ai_usage_core::UsageContext, ai_usage_core::UsageRecorder};
 
-const EXTRACTION_MODEL: &str = "fireworks/nemotron-lightning-3p5-30b-a3b";
+/// Upstream's extraction model.
+const DEFAULT_EXTRACTION_MODEL: &str = "fireworks/nemotron-lightning-3p5-30b-a3b";
+
+/// Routing id of the model every extractor here uses: `UNIVERSAL_INPUT_MODEL` when set
+/// (e.g. `melious/<id>`), else `DEFAULT_EXTRACTION_MODEL`. Read once. The id must
+/// route: an unroutable one falls back to the default model without an error, so the
+/// host checks it at start.
+pub fn extraction_model() -> &'static str {
+    static MODEL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        std::env::var("UNIVERSAL_INPUT_MODEL")
+            .ok()
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(|| DEFAULT_EXTRACTION_MODEL.to_owned())
+    });
+    &MODEL
+}
 
 /// Tool-free Nemotron extraction through the shared model router and usage recorder.
 pub struct AgentFieldExtractor {
@@ -63,7 +78,7 @@ fn decode_suggestions(intent: InputIntent, fields: Value) -> Result<InputSuggest
 impl AgentFieldExtractor {
     #[tracing::instrument(name = "universal_input.content", skip_all, err, fields(
         intent = ?input.intent,
-        gen_ai.request.model = EXTRACTION_MODEL,
+        gen_ai.request.model = extraction_model(),
         input.prompt_version = universal_input_core::telemetry::PROMPT_VERSION, input.recipe_version = universal_input_core::telemetry::RECIPE_VERSION,
     ))]
     async fn complete(
@@ -84,7 +99,7 @@ impl AgentFieldExtractor {
             &input.property_definitions,
         ));
         let result = complete_with_history_and_params(
-            EXTRACTION_MODEL,
+            extraction_model(),
             &system,
             turns,
             Some(json!({"reasoning_effort": "none", "temperature": 0,
