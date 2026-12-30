@@ -84,6 +84,8 @@ pub enum ImapConnectionError {
     Disabled,
     #[error("Verify this email address in Macro before connecting its mailbox")]
     AddressUnverified,
+    #[error("Only addresses at this organization's domains can be connected")]
+    DomainNotAllowed,
     #[error("This address is already connected through a different provider")]
     ProviderConflict,
     #[error("The inbox changed while connecting; retry")]
@@ -200,6 +202,14 @@ fn is_private_relay<T: ReadEmailParts>(email: &T) -> bool {
         .eq_ignore_ascii_case("privaterelay.appleid.com")
 }
 
+/// Refuse an address outside `IMAP_ALLOWED_DOMAINS` when that list is set.
+fn check_allowed_domain(address: &str) -> Result<(), ImapConnectionError> {
+    match email_types::service::link::imap_address_allowed(address) {
+        Some(false) => Err(ImapConnectionError::DomainNotAllowed),
+        Some(true) | None => Ok(()),
+    }
+}
+
 impl<R: ImapConnectionRepository, G: ImapConnectionGateway, F: ImapConnectionEnrollment>
     ImapConnectionService<R, G, F>
 {
@@ -239,6 +249,7 @@ impl<R: ImapConnectionRepository, G: ImapConnectionGateway, F: ImapConnectionEnr
         if is_private_relay(&input.email_address.0) {
             return Err(ImapConnectionError::AddressUnverified);
         }
+        check_allowed_domain(input.email_address.0.as_ref())?;
         self.gateway.discover(actor, &input.email_address.0).await
     }
     #[tracing::instrument(skip_all, fields(connection.request_id = %input.request_id), err)]
@@ -254,6 +265,7 @@ impl<R: ImapConnectionRepository, G: ImapConnectionGateway, F: ImapConnectionEnr
         if is_private_relay(&input.email_address.0) {
             return Err(ImapConnectionError::AddressUnverified);
         }
+        check_allowed_domain(input.email_address.0.as_ref())?;
         let attempt = match self.repository.attempt(&actor, input.request_id).await? {
             Some(attempt) => {
                 if input
