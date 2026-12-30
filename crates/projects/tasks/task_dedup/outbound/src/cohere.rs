@@ -24,6 +24,7 @@ const COHERE_RERANK_URL: &str = "https://api.cohere.com/v2/rerank";
 pub struct CohereReranker {
     client: reqwest::Client,
     api_key: String,
+    url: String,
     model: String,
 }
 
@@ -39,9 +40,19 @@ impl CohereReranker {
     /// Creates a reranker authenticated with `api_key` using an explicit Cohere
     /// rerank model.
     pub fn with_model(api_key: impl Into<String>, model: impl Into<String>) -> Self {
+        Self::with_endpoint(api_key, COHERE_RERANK_URL, model)
+    }
+
+    /// Creates a reranker for a Cohere-compatible rerank endpoint at `url`.
+    pub fn with_endpoint(
+        api_key: impl Into<String>,
+        url: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
         Self {
             client: reqwest::Client::new(),
             api_key: api_key.into(),
+            url: url.into(),
             model: model.into(),
         }
     }
@@ -113,7 +124,7 @@ impl<const DIMS: usize> RerankModel<DIMS> for CohereReranker {
 
         let response = self
             .client
-            .post(COHERE_RERANK_URL)
+            .post(&self.url)
             .bearer_auth(&self.api_key)
             .json(&json!({
                 "model": self.model,

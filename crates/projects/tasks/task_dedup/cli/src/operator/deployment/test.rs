@@ -46,7 +46,11 @@ fn remote_preflight_refuses_overrides_even_if_their_values_are_empty() {
     assert!(
         check_process_overrides(
             Environment::Local,
-            ["DATABASE_URL".into(), "LOCAL_AWS_URL".into()]
+            [
+                "DATABASE_URL".into(),
+                "LOCAL_AWS_URL".into(),
+                LexicalServiceUrl::OVERRIDE_ENV_VAR_NAME.into()
+            ]
         )
         .is_ok()
     );
@@ -67,9 +71,22 @@ async fn local_target_uses_fixed_endpoints_and_read_only_startup_options() {
     );
     assert!(matches!(options.get_ssl_mode(), PgSslMode::Disable));
     assert_eq!(
-        target.lexical_url().as_str(),
+        target.lexical_url().expect("lexical url").as_str(),
         LexicalServiceUrl::local().as_str()
     );
+}
+
+#[test]
+fn local_database_url_replaces_the_published_port_and_never_leaks() {
+    let options =
+        local_database_options(Some("postgres://macro:p%40ss@postgres:5432/macrodb".into()))
+            .expect("self-hosted database");
+    assert_eq!(options.get_host(), "postgres");
+    assert_eq!(options.get_username(), "macro");
+
+    let error = local_database_options(Some("not a url with p%40ss".into()))
+        .expect_err("invalid database URL");
+    assert!(!format!("{error:#}").contains("p%40ss"));
 }
 
 #[test]

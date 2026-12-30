@@ -68,11 +68,12 @@ pub(crate) fn check_process_overrides(
         if postgres
             || deployment_override
             || local_proxy
+            // The local stack names its lexical service with the override.
+            || (!matches!(environment, Environment::Local)
+                && key == LexicalServiceUrl::OVERRIDE_ENV_VAR_NAME)
             || matches!(
                 key.as_ref(),
-                "LOG_SENSITIVE_BODIES"
-                    | LexicalServiceUrl::OVERRIDE_ENV_VAR_NAME
-                    | GoogleGenerativeAiApiUrl::OVERRIDE_ENV_VAR_NAME
+                "LOG_SENSITIVE_BODIES" | GoogleGenerativeAiApiUrl::OVERRIDE_ENV_VAR_NAME
             )
         {
             bail!("unset {key:?} to use the selected deployment safely");
@@ -136,21 +137,21 @@ impl Target {
                 let value = self.secret(name).await?;
                 remote_database_options(&value, name)?
             }
-            None => PgConnectOptions::new_without_pgpass()
-                .host("127.0.0.1")
-                .port(DATABASE_PORT)
-                .username("user")
-                .password("password")
-                .database(DATABASE)
-                .ssl_mode(PgSslMode::Disable),
+            None => local_database_options(std::env::var("DATABASE_URL").ok())?,
         };
 
         Ok(session_options(options, application_name, read_only))
     }
 
-    /// Return the deployment's fixed lexical endpoint.
-    pub(crate) fn lexical_url(&self) -> LexicalServiceUrl {
-        LexicalServiceUrl::default_for_environment(self.environment)
+    /// Return the deployment's lexical endpoint: fixed, except that the local stack may
+    /// override it.
+    pub(crate) fn lexical_url(&self) -> Result<LexicalServiceUrl> {
+        match self.environment {
+            Environment::Local => Ok(LexicalServiceUrl::new_for_environment(self.environment)?),
+            Environment::Develop | Environment::Production => {
+                Ok(LexicalServiceUrl::default_for_environment(self.environment))
+            }
+        }
     }
 
     /// Resolve the credential for the deployment's lexical endpoint.
@@ -172,6 +173,23 @@ impl Target {
             .as_ref()
             .context("missing Secrets Manager client")?;
         read_secret(client, name).await
+    }
+}
+
+/// `DATABASE_URL` when set (a self-hosted stack), else the local stack's published port.
+fn local_database_options(url: Option<String>) -> Result<PgConnectOptions> {
+    match url {
+        // The parse error could repeat the URL, which holds the password.
+        Some(url) => url
+            .parse()
+            .map_err(|_| anyhow::anyhow!("invalid PostgreSQL URL in DATABASE_URL")),
+        None => Ok(PgConnectOptions::new_without_pgpass()
+            .host("127.0.0.1")
+            .port(DATABASE_PORT)
+            .username("user")
+            .password("password")
+            .database(DATABASE)
+            .ssl_mode(PgSslMode::Disable)),
     }
 }
 

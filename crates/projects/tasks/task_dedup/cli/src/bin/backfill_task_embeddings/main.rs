@@ -13,10 +13,9 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use clap::Parser as _;
-use embedding::embedding_provider::openai::TextEmbedding3Small;
 use lexical_client::LexicalClient;
 use macro_env::Environment;
-use task_dedup_outbound::postgres::PgTaskVectorDb;
+use task_dedup_outbound::{TaskDedupProvider, postgres::PgTaskVectorDb};
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::core::{Report, backfill, clear};
@@ -102,9 +101,10 @@ async fn run(cli: Cli) -> anyhow::Result<Outcome> {
                     pg: pool.clone(),
                     lexical: LexicalClient::new_without_redirects(
                         target.lexical_key().await?,
-                        target.lexical_url().to_string(),
+                        target.lexical_url()?.to_string(),
                     ),
-                    embedder: TextEmbedding3Small::new(embedding_key(environment, &target).await?),
+                    embedder: TaskDedupProvider::from_env()?
+                        .embedder(&embedding_key(environment, &target).await?)?,
                     vector_db: PgTaskVectorDb::new(pool.clone()),
                 })
             } else {
