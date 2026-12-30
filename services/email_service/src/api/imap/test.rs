@@ -4,7 +4,7 @@ use macro_authorization_inbound::CODE_EXECUTION_HEADER;
 use utoipa::OpenApi;
 
 #[test]
-fn linking_requires_a_person_in_a_session() {
+fn linking_requires_a_session_or_internal_service_and_refuses_programs() {
     use CredentialAttribution::{Agent, Person, Routine};
     let session = CredentialOrigin::Session;
     let mut headers = HeaderMap::new();
@@ -14,16 +14,18 @@ fn linking_requires_a_person_in_a_session() {
     let refusal = authorize_connection_principal(&session, Person, &headers).unwrap_err();
     assert!(matches!(refusal.0, ImapConnectionError::PersonRequired));
     assert_eq!(refusal.into_response().status(), StatusCode::FORBIDDEN);
+    assert!(authorize_connection_principal(&CredentialOrigin::Internal, Person, &headers).is_err());
     headers.clear();
+    assert!(authorize_connection_principal(&CredentialOrigin::Internal, Person, &headers).is_ok());
     for attribution in [Agent, Routine] {
         assert!(authorize_connection_principal(&session, attribution, &headers).is_err());
+        assert!(
+            authorize_connection_principal(&CredentialOrigin::Internal, attribution, &headers)
+                .is_err()
+        );
     }
 
-    for origin in [
-        CredentialOrigin::UserApiKey,
-        CredentialOrigin::MacroApiJwt,
-        CredentialOrigin::Internal,
-    ] {
+    for origin in [CredentialOrigin::UserApiKey, CredentialOrigin::MacroApiJwt] {
         assert!(authorize_connection_principal(&origin, Person, &headers).is_err());
     }
 }

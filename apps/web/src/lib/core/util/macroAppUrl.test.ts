@@ -7,11 +7,12 @@ vi.mock('@core/util/platform', () => ({
 }));
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.mocked(isTauri).mockReturnValue(false);
 });
 
 // jsdom's window.location.hostname is 'localhost', which
-// isValidMacroAppHostname pairs with dev.macro.com outside of Tauri.
+// isMacroAppOrigin pairs with dev.macro.com outside of Tauri.
 describe('parseInternalAppLink', () => {
   it('parses a macro app link into path and query', () => {
     expect(
@@ -117,4 +118,17 @@ describe('parseInternalAppLink', () => {
     expect(parseInternalAppLink('not a url')).toBeNull();
     expect(parseInternalAppLink('/app/component/abc')).toBeNull();
   });
+});
+
+it('only treats links on the configured workspace origin as internal', () => {
+  vi.stubEnv('VITE_RIVENTIC_ORIGIN', 'https://cloud.example');
+  expect(parseInternalAppLink('https://cloud.example/app/x')?.path).toBe('/x');
+  for (const other of [
+    'http://cloud.example',
+    'https://cloud.example:8080',
+    'https://user@cloud.example',
+    'https://macro.com',
+  ]) {
+    expect(parseInternalAppLink(other + '/app/x')).toBeNull();
+  }
 });

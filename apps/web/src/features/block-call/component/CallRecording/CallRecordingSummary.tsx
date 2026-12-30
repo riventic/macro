@@ -20,12 +20,11 @@ export function CallRecordingSummarySection(props: {
     return trimmed.length > 0 ? trimmed : null;
   });
 
-  const showUnavailable = createMemo(
+  const shouldShow = createMemo(
     () =>
-      !summary() && !props.record.isActive && props.record.transcript.length > 0
+      summary() ||
+      (!props.record.isActive && props.record.transcript.length > 0)
   );
-
-  const shouldShow = createMemo(() => summary() || showUnavailable());
 
   return (
     <Show when={shouldShow()}>

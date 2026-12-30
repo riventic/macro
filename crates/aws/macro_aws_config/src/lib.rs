@@ -31,10 +31,7 @@ pub async fn sqs_client() -> aws_sdk_sqs::Client {
     aws_sdk_sqs::Client::new(&get_macro_aws_config().await)
 }
 
-/// Creates a aws_config to use.
-/// If you provide `LOCAL_AWS_URL` environment variable we create a local aws
-/// config with test credentials.
-/// Otherwise we load normally.
+/// Use [`local_aws_config`] when `LOCAL_AWS_URL` is set, otherwise use AWS defaults.
 pub async fn get_macro_aws_config() -> aws_config::SdkConfig {
     if let Some(local_aws_url) = LocalAwsUrl::new() {
         local_aws_config(local_aws_url.as_ref()).await
@@ -56,8 +53,12 @@ pub async fn local_aws_config(local_aws_url: &str) -> aws_config::SdkConfig {
     let loader = aws_config::defaults(aws_config::BehaviorVersion::latest())
         .region("us-east-1")
         .endpoint_url(local_aws_url);
-    let loader = if std::env::var_os("AWS_ACCESS_KEY_ID").is_some() {
-        loader
+    let loader = if std::env::var_os("AWS_ACCESS_KEY_ID").is_some()
+        || std::env::var_os("AWS_SECRET_ACCESS_KEY").is_some()
+    {
+        loader.credentials_provider(
+            aws_config::environment::credentials::EnvironmentVariableCredentialsProvider::new(),
+        )
     } else {
         loader.test_credentials()
     };

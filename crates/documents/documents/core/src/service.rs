@@ -645,10 +645,10 @@ impl<
 
         if !self.cloudfront_config.signing_mode.should_sign_urls() {
             let mut presigned_urls = Vec::with_capacity(shas.len());
-            for sha in &shas {
+            for sha in shas {
                 presigned_urls.push(PresignedUrl {
-                    presigned_url: self.make_presigned_url(sha).await?,
-                    sha: sha.to_string(),
+                    presigned_url: self.make_presigned_url(&sha).await?,
+                    sha,
                 });
             }
             return Ok(LocationResponseData::PresignedUrls(presigned_urls));

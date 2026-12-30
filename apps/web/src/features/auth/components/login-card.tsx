@@ -1,5 +1,6 @@
 import { MacroMarkTile } from '@app/features/onboarding/components/macro-mark-icon';
 import { OnboardingShell } from '@app/features/onboarding/components/onboarding-shell';
+import { t } from '@app/lib/i18n';
 import { type JSX, Show } from 'solid-js';
 
 /** The centered sign-in card, framed and styled like onboarding's slides. */
@@ -27,7 +28,7 @@ export function LoginCard(props: {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Source code and license
+            {t('workspaceLogin.source')}
           </a>
         </div>
       </OnboardingShell>

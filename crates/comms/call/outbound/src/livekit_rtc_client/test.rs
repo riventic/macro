@@ -60,33 +60,26 @@ fn receive_participant_joined(
     client.receive_webhook(&body, &token)
 }
 
-#[test]
-fn room_composite_egress_uses_speaker_layout() {
-    let request = build_room_composite_egress_request(
-        "room-1",
-        &EgressS3Config {
-            bucket: "test-bucket".to_owned(),
-            region: "us-east-1".to_owned(),
-            access_key: "test-access-key".to_owned(),
-            secret: "test-secret".to_owned(),
-            endpoint: None,
-        },
-    );
-
-    assert_eq!(request.options.layout, "speaker");
-}
-
-#[test]
-fn room_composite_egress_names_a_custom_endpoint_path_style() {
-    let config = |endpoint: Option<&str>| EgressS3Config {
+fn egress_config(endpoint: Option<&str>) -> EgressS3Config {
+    EgressS3Config {
         bucket: "test-bucket".to_owned(),
         region: "us-east-1".to_owned(),
         access_key: "test-access-key".to_owned(),
         secret: "test-secret".to_owned(),
         endpoint: endpoint.map(str::to_owned),
-    };
+    }
+}
+
+#[test]
+fn room_composite_egress_uses_speaker_layout() {
+    let request = build_room_composite_egress_request("room-1", &egress_config(None));
+    assert_eq!(request.options.layout, "speaker");
+}
+
+#[test]
+fn room_composite_egress_names_a_custom_endpoint_path_style() {
     let upload = |endpoint: Option<&str>| {
-        let request = build_room_composite_egress_request("room-1", &config(endpoint));
+        let request = build_room_composite_egress_request("room-1", &egress_config(endpoint));
         match request.outputs.into_iter().next() {
             Some(EgressOutput::File(EncodedFileOutput {
                 output: Some(encoded_file_output::Output::S3(upload)),

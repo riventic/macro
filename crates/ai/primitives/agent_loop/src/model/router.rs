@@ -80,6 +80,30 @@ const FIREWORKS_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
 const MELIOUS_PROVIDER: &str = "melious";
 /// Melious inference endpoint; `MELIOUS_BASE_URL` overrides it.
 const MELIOUS_BASE_URL: &str = "https://api.melious.ai/v1";
+const OPTIONAL_PROVIDERS: &[(&str, &str, &str)] = &[
+    (CEREBRAS_PROVIDER, CEREBRAS_BASE_URL, "CEREBRAS_API_KEY"),
+    (FIREWORKS_PROVIDER, FIREWORKS_BASE_URL, "FIREWORK_API_KEY"),
+    (MELIOUS_PROVIDER, MELIOUS_BASE_URL, "MELIOUS_API_KEY"),
+];
+
+fn provider_key(name: &'static str) -> Option<String> {
+    macro_env_var::maybe_read_env(name).filter(|key| !key.trim().is_empty())
+}
+
+/// Hide catalog entries for optional providers that this deployment did not configure.
+#[must_use]
+pub fn provider_available(model: &str) -> bool {
+    static DISABLED: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| {
+        OPTIONAL_PROVIDERS
+            .iter()
+            .filter_map(|&(provider, _, key)| provider_key(key).is_none().then_some(provider))
+            .collect()
+    });
+    model
+        .split_once('/')
+        .is_none_or(|(provider, _)| !DISABLED.contains(&provider))
+}
+
 /// Provider segment Google Gemini is registered under (native GenerateContent).
 const GOOGLE_PROVIDER: &str = "google";
 /// Output cap for OpenAI-compatible Chat Completions hosts, whose limits
@@ -480,29 +504,20 @@ impl ModelRouter {
                 .map_err(AgentError::from)
         };
         let gemini = build_gemini(None)?;
-        let melious_base_url = macro_env_var::maybe_read_env("MELIOUS_BASE_URL")
-            .unwrap_or_else(|| MELIOUS_BASE_URL.to_owned());
-        let optional = [
-            (
-                CEREBRAS_PROVIDER,
-                CEREBRAS_BASE_URL.to_owned(),
-                "CEREBRAS_API_KEY",
-            ),
-            // Doppler name is `FIREWORK_API_KEY` (singular), from `shared_ai`.
-            (
-                FIREWORKS_PROVIDER,
-                FIREWORKS_BASE_URL.to_owned(),
-                "FIREWORK_API_KEY",
-            ),
-            (MELIOUS_PROVIDER, melious_base_url, "MELIOUS_API_KEY"),
-        ];
         let mut router = ModelRouter::new(anthropic, openai)
             .with_gemini_client(gemini)
             .with_gemini_replay_client(Arc::new(move |replay| build_gemini(Some(replay))));
-        for (provider, base_url, key_var) in optional {
-            if let Some(key) = macro_env_var::maybe_read_env(key_var).filter(|key| !key.is_empty())
-            {
-                router = router.with_openai_provider(provider, &base_url, &key)?;
+        for &(provider, default_url, key_var) in OPTIONAL_PROVIDERS {
+            if let Some(key) = provider_key(key_var) {
+                let endpoint = (provider == MELIOUS_PROVIDER)
+                    .then(|| macro_env_var::maybe_read_env("MELIOUS_BASE_URL"))
+                    .flatten()
+                    .filter(|url| !url.trim().is_empty());
+                let url = endpoint
+                    .as_deref()
+                    .unwrap_or(default_url)
+                    .trim_end_matches('/');
+                router = router.with_openai_provider(provider, url, &key)?;
             }
         }
         Ok(router)

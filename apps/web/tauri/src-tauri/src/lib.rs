@@ -10,7 +10,7 @@ use macro_bundle_updater_plugin::inbound::plugin::retry_waiting_for_wifi;
 #[cfg(all(mobile, feature = "auto_apply_update"))]
 use macro_bundle_updater_plugin::inbound::plugin::{allow_update_reload_retry, start_update_check};
 use macro_bundle_updater_plugin::outbound::fs::FileSystem;
-use navigation_plugin::scheme::MacroScheme;
+use navigation_plugin::scheme::{APP_SCHEME, MacroScheme};
 use navigation_plugin::{MacroNavigationPlugin, NavigatePayload};
 use reqwest::cookie::CookieStore;
 use reqwest::header::{COOKIE, ORIGIN};
@@ -27,10 +27,6 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 mod android_tls;
 mod tauri_protocol;
 
-#[cfg(desktop)]
-pub(crate) const APP_SCHEME: &str = "macro";
-#[cfg(mobile)]
-pub(crate) const APP_SCHEME: &str = "riventic-macro";
 use tauri_plugin_deep_link::DeepLinkExt;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -772,21 +768,20 @@ fn merge_header_callback<R: Runtime>(url: String, headers: &mut HeaderMap, handl
     // These services (including the macroverse.workers.dev sync service) validate
     // Origin for auth, so set it to our web origin unconditionally — independent of
     // whether cookie state is available.
-    match parsed_url.host_str() {
-        #[cfg(mobile)]
-        Some(host) if host == env!("RIVENTIC_HOST") => {
-            headers.insert(ORIGIN, HeaderValue::from_static(env!("RIVENTIC_ORIGIN")));
-        }
-        #[cfg(desktop)]
-        Some("services.macro.com")
-        | Some("services-dev.macro.com")
-        | Some("macroverse.workers.dev") => {
-            headers.insert(
-                ORIGIN,
-                HeaderValue::from_static(AppEnvironment::current().web_origin()),
-            );
-        }
-        _ => {}
+    #[cfg(mobile)]
+    let set_origin = parsed_url.scheme() == "wss"
+        && parsed_url.port().is_none()
+        && parsed_url.host_str() == Some(env!("RIVENTIC_HOST"));
+    #[cfg(desktop)]
+    let set_origin = matches!(
+        parsed_url.host_str(),
+        Some("services.macro.com" | "services-dev.macro.com" | "macroverse.workers.dev")
+    );
+    if set_origin {
+        headers.insert(
+            ORIGIN,
+            HeaderValue::from_static(AppEnvironment::current().web_origin()),
+        );
     }
 
     // Cookie forwarding requires the HTTP plugin's cookie jar.

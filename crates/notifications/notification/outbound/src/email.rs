@@ -143,36 +143,17 @@ impl EmailServiceOps for aws_sdk_sesv2::Client {
     }
 }
 
-/// How notification email leaves the service: SMTP when `SMTP_HOST` is set, otherwise SES.
-pub enum EmailTransport {
-    /// Amazon SES.
-    Ses(aws_sdk_sesv2::Client),
-    /// The shared SMTP client. It sends the HTML body only: no reply-to address, no
-    /// plain-text alternative, no delivery tracking.
-    Smtp(ses_client::SesClient),
-}
-
-impl EmailTransport {
-    /// Pick the transport from the environment, by the same variable as `ses_client`.
-    pub fn from_env(client: aws_sdk_sesv2::Client, environment: &str) -> Self {
-        match std::env::var("SMTP_HOST") {
-            Ok(host) if !host.is_empty() => {
-                Self::Smtp(ses_client::SesClient::from_env(client, environment))
-            }
-            _ => Self::Ses(client),
-        }
-    }
-}
+pub use ses_client::SesClient as EmailTransport;
 
 impl EmailServiceOps for EmailTransport {
     async fn send_email(&self, email: &OutgoingEmail<'_>) -> Result<(), Report> {
-        match self {
-            Self::Ses(client) => EmailServiceOps::send_email(client, email).await,
-            Self::Smtp(client) => client
-                .send_email(&email.from, email.to, email.subject, email.html_body)
-                .await
-                .map_err(|error| rootcause::report!("SMTP send failed: {error:#}")),
+        if let Some(client) = self.ses_transport() {
+            return EmailServiceOps::send_email(client, email).await;
         }
+        // The local SMTP transport supports only the HTML body.
+        self.send_email(&email.from, email.to, email.subject, email.html_body)
+            .await
+            .map_err(|error| rootcause::report!("SMTP send failed: {error:#}"))
     }
 }
 

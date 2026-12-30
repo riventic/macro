@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use agent_loop::{GEMINI_4_CARBON, GEMINI_4_NEON};
+use agent_loop::{GEMINI_4_CARBON, GEMINI_4_NEON, provider_available};
 use ai_chat_core::models::CHAT_MODELS;
 
 /// Picker entry that lets Macro choose the model. Turns run on
@@ -51,7 +51,7 @@ const GEMINI_4_MODELS: &[(&str, &str)] = &[
 /// A model the deployment's Melious key serves, discovered at container start.
 struct MeliousModel {
     /// Routing id, `melious/<wire id>`.
-    id: &'static str,
+    id: String,
     context_window: u64,
     supports_images: bool,
 }
@@ -90,9 +90,8 @@ fn melious_models() -> &'static [MeliousModel] {
                     );
                     return None;
                 };
-                let id: &'static str = Box::leak(format!("melious/{wire}").into_boxed_str());
                 Some(MeliousModel {
-                    id,
+                    id: format!("melious/{wire}"),
                     context_window,
                     supports_images,
                 })
@@ -103,19 +102,6 @@ fn melious_models() -> &'static [MeliousModel] {
 
 fn melious_model(id: &str) -> Option<&'static MeliousModel> {
     melious_models().iter().find(|model| model.id == id)
-}
-
-/// Whether the router registers `model`'s provider in this deployment. The
-/// OpenAI-compatible providers are optional (their key may be unset), so the
-/// picker must not offer an id that would fall back to the default model.
-pub(crate) fn provider_available(model: &str) -> bool {
-    let key = match model.split('/').next() {
-        Some("cerebras") => "CEREBRAS_API_KEY",
-        Some("fireworks") => "FIREWORK_API_KEY",
-        Some("melious") => "MELIOUS_API_KEY",
-        _ => return true,
-    };
-    std::env::var(key).is_ok_and(|value| !value.is_empty())
 }
 
 /// House name for an advertised id, or the id itself when the catalog has
@@ -142,8 +128,8 @@ pub fn advertised_models(gemini_4_models: &[&'static str]) -> Vec<&'static str> 
     }
     if provider_available("melious/") {
         for model in melious_models() {
-            if !models.contains(&model.id) {
-                models.push(model.id);
+            if !models.contains(&model.id.as_str()) {
+                models.push(model.id.as_str());
             }
         }
     }

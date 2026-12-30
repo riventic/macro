@@ -21,6 +21,8 @@ fn remote_preflight_refuses_overrides_even_if_their_values_are_empty() {
             "AWS_ENDPOINT_URL_SECRETS_MANAGER",
             "LOG_SENSITIVE_BODIES",
             "INTERNAL_API_SECRET_KEY",
+            "TASK_DEDUP_PROVIDER",
+            "MELIOUS_BASE_URL",
             "OPENAI_BASE_URL",
             "OPENAI_API_BASE",
             "OPENAI_ORG_ID",
@@ -48,6 +50,8 @@ fn remote_preflight_refuses_overrides_even_if_their_values_are_empty() {
             Environment::Local,
             [
                 "DATABASE_URL".into(),
+                "TASK_DEDUP_PROVIDER".into(),
+                "MELIOUS_BASE_URL".into(),
                 "LOCAL_AWS_URL".into(),
                 LexicalServiceUrl::OVERRIDE_ENV_VAR_NAME.into()
             ]

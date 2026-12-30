@@ -1290,7 +1290,7 @@ where
         let span = tracing::Span::current();
         span.record("comment_parents", parents.len());
 
-        let mut viewable_parents = HashSet::new();
+        let mut viewable_parents: HashMap<String, HashSet<String>> = HashMap::new();
         if let Some(access) = &self.comment_parent_access {
             for (parent_type, parent_id) in parents {
                 if access
@@ -1298,13 +1298,18 @@ where
                     .await
                     .map_err(ChannelMessagesErr::Repo)?
                 {
-                    viewable_parents.insert((parent_type, parent_id));
+                    viewable_parents
+                        .entry(parent_type)
+                        .or_default()
+                        .insert(parent_id);
                 }
             }
         }
         references.retain(|reference| {
             gating_record(reference).is_none_or(|(kind, id)| {
-                viewable_parents.contains(&(kind.to_owned(), id.to_owned()))
+                viewable_parents
+                    .get(kind)
+                    .is_some_and(|ids| ids.contains(id))
             })
         });
         span.record("references", references.len());

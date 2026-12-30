@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import IconApple from '@icon/macro-apple.svg';
 import IconGoogle from '@icon/macro-google.svg';
 import IconMicrosoft from '@icon/microsoft-color.svg';
@@ -18,9 +19,9 @@ export function LoginPicker(props: {
     return (
       <div class="flex flex-col gap-3">
         <AuthButton autofocus onClick={props.onGoogle}>
-          Continue with Riventic
+          {t('workspaceLogin.signIn')}
         </AuthButton>
-        <p>Connect to NetBird before signing in.</p>
+        <p>{t('workspaceLogin.vpn')}</p>
       </div>
     );
   }

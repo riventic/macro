@@ -1,22 +1,17 @@
 import asyncio
-import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch, sentinel
 
-# The image build imports transcriber.py without SPEECH_SERVICE_URL (`download-files`).
-os.environ.pop("SPEECH_SERVICE_URL", None)
-
-import onprem_stt  # noqa: E402
-import transcriber  # noqa: E402
-from livekit.agents import (  # noqa: E402
+import onprem_stt
+import transcriber
+from livekit.agents import (
     APIStatusError,
     StopResponse,
     llm,
     stt,
 )
-from livekit.agents.types import TimedString  # noqa: E402
 
 
 def make_transcriber(http_client=sentinel.http_client):
@@ -45,13 +40,9 @@ def posted_segments(http_client):
 
 
 def final_transcript(text, start, end):
-    """A FINAL whose words span `start`..`end` seconds of the STT stream."""
-    words = [
-        TimedString(word, start_time=start, end_time=end) for word in text.split()
-    ]
     return stt.SpeechEvent(
         type=stt.SpeechEventType.FINAL_TRANSCRIPT,
-        alternatives=[stt.SpeechData(language="pt", text=text, words=words)],
+        alternatives=[stt.SpeechData(language="pt", text=text, start_time=start, end_time=end)],
     )
 
 
@@ -119,7 +110,7 @@ class SegmentTimingTest(unittest.TestCase):
         agent, _, _ = make_transcriber(http_client)
 
         async def run():
-            # The sidecar's one word spans the VAD utterance, 10 s to 12 s.
+            # The sidecar reports the VAD utterance, 10 s to 12 s.
             Clock.current = self.at(12)
             await receive_final(agent, final_transcript("bom dia a todos", 10.0, 12.0))
             await complete_turn(agent, "bom dia a todos")
@@ -186,7 +177,7 @@ def _stream(sidecar, sent):
 
 
 class UtteranceTimingTest(unittest.TestCase):
-    def test_final_carries_one_word_spanning_the_vad_utterance(self):
+    def test_final_spans_the_vad_utterance(self):
         sidecar = SimpleNamespace(
             _recognize_impl=AsyncMock(
                 return_value=stt.SpeechEvent(
@@ -207,10 +198,10 @@ class UtteranceTimingTest(unittest.TestCase):
             sentinel.frames, conn_options=sentinel.options
         )
         [final] = sent
-        [word] = final.alternatives[0].words
+        [speech] = final.alternatives
         self.assertEqual(final.type, stt.SpeechEventType.FINAL_TRANSCRIPT)
-        self.assertEqual(word, "Guten Morgen")
-        self.assertEqual((word.start_time, word.end_time), (8.5, 11.5))
+        self.assertEqual(speech.text, "Guten Morgen")
+        self.assertEqual((speech.start_time, speech.end_time), (8.5, 11.5))
 
     def test_refused_utterance_is_skipped_without_closing_the_stream(self):
         sidecar = SimpleNamespace(

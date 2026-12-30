@@ -241,10 +241,10 @@ pub(crate) async fn connect(
     Json(input): Json<ImapConnectRequest>,
 ) -> Result<Json<ImapConnectResponse>, ConnectionError> {
     let user = authorization.authorization.user;
+    authorize_connection_principal(&user.origin, user.attribution(), &headers)?;
     let (actor, credential_owner) = if matches!(user.origin, CredentialOrigin::Internal) {
         internal_connection_principal(&ctx, &user.macro_user_id, &input).await?
     } else {
-        authorize_connection_principal(&user.origin, user.attribution(), &headers)?;
         (
             user.macro_user_id.clone(),
             user.user_context.fusion_user_id.to_string(),
@@ -289,7 +289,11 @@ fn authorize_connection_principal(
     attribution: CredentialAttribution,
     headers: &HeaderMap,
 ) -> Result<(), ConnectionError> {
-    if !matches!(origin, CredentialOrigin::Session) || is_program_run(attribution, headers) {
+    if !matches!(
+        origin,
+        CredentialOrigin::Session | CredentialOrigin::Internal
+    ) || is_program_run(attribution, headers)
+    {
         return Err(ImapConnectionError::PersonRequired.into());
     }
     Ok(())

@@ -18,11 +18,13 @@ function cleanHostname(hostname: string): string {
   return hostname.toLowerCase().replace(/^www\./, '');
 }
 
-export function isValidMacroAppHostname(hostname: string): boolean {
+export function isMacroAppOrigin(url: URL): boolean {
   const origin = import.meta.env.VITE_RIVENTIC_ORIGIN;
-  if (origin) return hostname.toLowerCase() === new URL(origin).hostname;
+  if (origin) {
+    return url.origin === origin && !url.username && !url.password;
+  }
   const current = cleanHostname(window.location.hostname);
-  const target = cleanHostname(hostname);
+  const target = cleanHostname(url.hostname);
   if (current === target) {
     return true;
   }
@@ -74,7 +76,7 @@ export function parseInternalAppLink(url: string): InternalAppLink | null {
   if (pathname !== '/app' && !pathname.startsWith('/app/')) {
     return null;
   }
-  if (!isValidMacroAppHostname(parsed.hostname)) {
+  if (!isMacroAppOrigin(parsed)) {
     return null;
   }
   return {

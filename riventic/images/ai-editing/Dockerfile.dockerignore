@@ -1,5 +1,8 @@
 # Version-control and local-agent state
 .git
+/.github
+/docs
+/postmortems
 .jj
 .agents
 .cursor

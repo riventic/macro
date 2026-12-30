@@ -49,7 +49,10 @@ mod test {
     #[test]
     fn mailbox_accepts_a_bare_and_a_named_address() {
         let bare = mailbox("no-reply@example.com").unwrap();
-        assert_eq!((bare.name, bare.email.to_string()), (None, "no-reply@example.com".into()));
+        assert_eq!(
+            (bare.name, bare.email.to_string()),
+            (None, "no-reply@example.com".into())
+        );
 
         let named = mailbox("\"Ada (via Macro)\" <no-reply@example.com>").unwrap();
         assert_eq!(named.name.as_deref(), Some("Ada (via Macro)"));

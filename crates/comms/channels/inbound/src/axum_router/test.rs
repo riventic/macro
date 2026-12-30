@@ -587,6 +587,9 @@ impl ChannelService for JoinLinkService {
 
 #[derive(Clone, Default)]
 struct RecordingMutationService {
+    stored_source_type: &'static str,
+    created_mentions: Arc<Mutex<Vec<(String, String)>>>,
+    deleted_mentions: Arc<Mutex<Vec<Uuid>>>,
     pictures: Arc<Mutex<Vec<(String, Option<Uuid>)>>>,
     joins: Arc<Mutex<Vec<(Sender, Uuid)>>>,
     shares: Arc<Mutex<Vec<(String, Uuid, Vec<ReferencedShareItem>)>>>,
@@ -595,6 +598,32 @@ struct RecordingMutationService {
 }
 
 impl ChannelService for RecordingMutationService {
+    async fn create_entity_mention(
+        &self,
+        options: CreateEntityMentionOptions,
+    ) -> Result<channels_core::models::EntityMention, ChannelMutationErr> {
+        self.created_mentions.lock().unwrap().push((
+            options.source_entity_type.clone(),
+            options.source_entity_id.clone(),
+        ));
+        Ok(entity_mention(
+            &options.source_entity_type,
+            &options.source_entity_id,
+        ))
+    }
+
+    async fn get_entity_mention(
+        &self,
+        _id: Uuid,
+    ) -> Result<Option<channels_core::models::EntityMention>, ChannelMutationErr> {
+        Ok(Some(entity_mention(self.stored_source_type, "source-1")))
+    }
+
+    async fn delete_entity_mention(&self, id: Uuid) -> Result<bool, ChannelMutationErr> {
+        self.deleted_mentions.lock().unwrap().push(id);
+        Ok(true)
+    }
+
     async fn share_referenced_items_with_channel(
         &self,
         actor: MacroUserIdStr<'static>,
@@ -2122,15 +2151,6 @@ async fn batch_preview_refuses_more_than_the_cap_before_any_lookup() {
     assert_eq!(*batches.lock().unwrap(), vec![MAX_BATCH_CHANNEL_IDS]);
 }
 
-/// Records the source of each mention the handler stores, and holds one stored
-/// mention for the delete route.
-#[derive(Clone, Default)]
-struct MentionService {
-    stored_source_type: &'static str,
-    created: Arc<Mutex<Vec<(String, String)>>>,
-    deleted: Arc<Mutex<Vec<Uuid>>>,
-}
-
 fn entity_mention(source_type: &str, source_id: &str) -> channels_core::models::EntityMention {
     channels_core::models::EntityMention {
         id: Uuid::nil(),
@@ -2143,74 +2163,13 @@ fn entity_mention(source_type: &str, source_id: &str) -> channels_core::models::
     }
 }
 
-impl ChannelService for MentionService {
-    async fn set_channel_picture(
-        &self,
-        _access: channels_core::ports::ChannelPictureAccess,
-        _picture_id: Option<uuid::Uuid>,
-    ) -> Result<(), channels_core::ports::ChannelMutationErr> {
-        unimplemented!("picture mutation is not used by this fixture")
-    }
-
-    async fn get_channel_attachments(
-        &self,
-        _channel_id: ChannelId,
-        _query: Query<Uuid, CreatedAt, ()>,
-        _limit: u16,
-        _attachment_type: Option<channels_core::models::ChannelAttachmentType>,
-    ) -> Result<ChannelAttachmentsPage, ChannelMessagesErr> {
-        unimplemented!()
-    }
-
-    async fn get_channel_participants(
-        &self,
-        _channel_id: ChannelId,
-    ) -> Result<Vec<ChannelParticipant>, ChannelMessagesErr> {
-        unimplemented!()
-    }
-
-    async fn get_user_display_names(
-        &self,
-        _user_ids: Vec<MacroUserIdStr<'static>>,
-    ) -> Result<std::collections::HashMap<MacroUserIdStr<'static>, String>, ChannelMessagesErr>
-    {
-        unimplemented!()
-    }
-
-    async fn get_attachment_references(
-        &self,
-        _entity_type: String,
-        _entity_id: String,
-        _user_id: String,
-    ) -> Result<Vec<channels_core::models::AttachmentEntityReference>, ChannelMessagesErr> {
-        unimplemented!()
-    }
-
-    async fn create_entity_mention(
-        &self,
-        options: CreateEntityMentionOptions,
-    ) -> Result<channels_core::models::EntityMention, ChannelMutationErr> {
-        self.created.lock().unwrap().push((
-            options.source_entity_type.clone(),
-            options.source_entity_id.clone(),
-        ));
-        Ok(entity_mention(
-            &options.source_entity_type,
-            &options.source_entity_id,
-        ))
-    }
-
-    async fn get_entity_mention(
-        &self,
-        _id: Uuid,
-    ) -> Result<Option<channels_core::models::EntityMention>, ChannelMutationErr> {
-        Ok(Some(entity_mention(self.stored_source_type, "source-1")))
-    }
-
-    async fn delete_entity_mention(&self, id: Uuid) -> Result<bool, ChannelMutationErr> {
-        self.deleted.lock().unwrap().push(id);
-        Ok(true)
-    }
+fn mention_router(service: RecordingMutationService, access: TestAccessService) -> Router {
+    channels_router(ChannelsRouterState::new(
+        service,
+        access,
+        authorization_state(),
+    ))
+    .layer(axum::middleware::map_request(attach_bearer))
 }
 
 async fn create_mention(
@@ -2218,8 +2177,8 @@ async fn create_mention(
     source_type: &str,
     source_id: &str,
 ) -> (StatusCode, Vec<(String, String)>) {
-    let service = MentionService::default();
-    let created = service.created.clone();
+    let service = RecordingMutationService::default();
+    let created = service.created_mentions.clone();
     let request = Request::post("/mentions")
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(
@@ -2232,15 +2191,10 @@ async fn create_mention(
             .to_string(),
         ))
         .unwrap();
-    let response = channels_router(ChannelsRouterState::new(
-        service,
-        access,
-        authorization_state(),
-    ))
-    .layer(axum::middleware::map_request(attach_bearer))
-    .oneshot(request)
-    .await
-    .unwrap();
+    let response = mention_router(service, access)
+        .oneshot(request)
+        .await
+        .unwrap();
     let created = created.lock().unwrap().clone();
     (response.status(), created)
 }
@@ -2249,23 +2203,18 @@ async fn delete_mention(
     access: TestAccessService,
     stored_source_type: &'static str,
 ) -> (StatusCode, usize) {
-    let service = MentionService {
+    let service = RecordingMutationService {
         stored_source_type,
         ..Default::default()
     };
-    let deleted = service.deleted.clone();
+    let deleted = service.deleted_mentions.clone();
     let request = Request::delete(format!("/mentions/{}", Uuid::nil()))
         .body(Body::empty())
         .unwrap();
-    let response = channels_router(ChannelsRouterState::new(
-        service,
-        access,
-        authorization_state(),
-    ))
-    .layer(axum::middleware::map_request(attach_bearer))
-    .oneshot(request)
-    .await
-    .unwrap();
+    let response = mention_router(service, access)
+        .oneshot(request)
+        .await
+        .unwrap();
     let deleted = deleted.lock().unwrap().len();
     (response.status(), deleted)
 }

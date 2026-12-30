@@ -21,6 +21,24 @@ fn snapshot_key(document_id: &str) -> String {
     format!("{SYNC_SERVICE_SNAPSHOT_PREFIX}/{document_id}")
 }
 
+/// Browser-facing GET for both document storage adapters.
+pub async fn presign_document_get(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    key: &str,
+    expiry_seconds: u64,
+) -> anyhow::Result<String> {
+    let presigned = client
+        .get_object()
+        .bucket(bucket)
+        .key(key)
+        .presigned(PresigningConfig::expires_in(Duration::from_secs(
+            expiry_seconds,
+        ))?)
+        .await?;
+    Ok(macro_aws_config::transform_aws_url(presigned.uri()))
+}
+
 /// Adapter implementing [`PresignedUploadUrlPort`] backed by an `aws_sdk_s3::Client`.
 pub struct S3UploadUrlAdapter {
     client: aws_sdk_s3::Client,
@@ -88,16 +106,13 @@ impl PresignedUploadUrlPort for S3UploadUrlAdapter {
         key: &str,
         expiry_seconds: u64,
     ) -> anyhow::Result<String> {
-        let presigned = self
-            .client
-            .get_object()
-            .bucket(&self.document_storage_bucket)
-            .key(key)
-            .presigned(PresigningConfig::expires_in(Duration::from_secs(
-                expiry_seconds,
-            ))?)
-            .await?;
-        Ok(macro_aws_config::transform_aws_url(presigned.uri()))
+        presign_document_get(
+            &self.client,
+            &self.document_storage_bucket,
+            key,
+            expiry_seconds,
+        )
+        .await
     }
 
     // The key starts with the owner's id, an email: never recorded.

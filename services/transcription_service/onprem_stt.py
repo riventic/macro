@@ -1,13 +1,12 @@
 """On-prem speech-to-text: VAD-cut utterances sent to a faster-whisper sidecar.
 
-Replaces the LiveKit Cloud `inference.STT` (Deepgram), so call audio never leaves
+Replaces the LiveKit Cloud `inference.STT`, so call audio never leaves
 the host. Silero VAD cuts each participant's stream into utterances; each
 utterance goes as one WAV to the sidecar's `POST /transcribe`, which answers
 `{text, language, duration_ms, model}` and detects the language itself.
 
-Whisper returns no word timing. Each FINAL therefore carries ONE timed word that
-spans the utterance, with stream-relative offsets taken from the VAD. That is the
-shape `Transcriber.stt_node` reads to place a segment on the call timeline.
+Each final event carries the utterance bounds from Silero. The transcriber
+maps those stream-relative offsets to the call timeline.
 """
 
 import asyncio
@@ -26,7 +25,7 @@ from livekit.agents import (
     utils,
     vad as vad_pkg,
 )
-from livekit.agents.types import NOT_GIVEN, NotGivenOr, TimedString
+from livekit.agents.types import NOT_GIVEN, NotGivenOr
 
 logger = logging.getLogger("macro-transcriber.onprem-stt")
 
@@ -87,6 +86,7 @@ class SpeechSidecarSTT(stt.STT):
                 samples_per_channel=keep // frame.num_channels,
             )
         wav = frame.to_wav_bytes()
+        del frame
         try:
             resp = await self._http_client.post(
                 self._url,
@@ -106,14 +106,12 @@ class SpeechSidecarSTT(stt.STT):
         try:
             body = resp.json()
             text, language = body["text"], body["language"]
+            if not isinstance(text, str) or not isinstance(language, str):
+                raise TypeError("expected transcript and language strings")
         except (ValueError, TypeError, KeyError) as exc:
             raise APIStatusError(
                 "speech sidecar sent no transcript", status_code=resp.status_code, body=resp.text
             ) from exc
-        if not isinstance(text, str) or not isinstance(language, str):
-            raise APIStatusError(
-                "speech sidecar sent no transcript", status_code=resp.status_code, body=resp.text
-            )
         return stt.SpeechEvent(
             type=stt.SpeechEventType.FINAL_TRANSCRIPT,
             alternatives=[stt.SpeechData(language=language, text=text.strip())],
@@ -198,7 +196,4 @@ class _UtteranceStream(stt.RecognizeStream):
             return
         alt.start_time = started
         alt.end_time = ended
-        alt.words = [TimedString(alt.text, start_time=started, end_time=ended)]
-        self._event_ch.send_nowait(
-            stt.SpeechEvent(type=stt.SpeechEventType.FINAL_TRANSCRIPT, alternatives=[alt])
-        )
+        self._event_ch.send_nowait(result)

@@ -99,11 +99,14 @@ import tutorials from './en/tutorials';
 import video from './en/video';
 import viewMenus from './en/view-menus';
 
+import workspaceLogin from './en/workspace-login';
+
 /**
  * English, the source catalog. Each namespace lives in its own file under
  * `./en`; translations in `./<language>.ts` mirror these keys.
  */
 export default {
+  workspaceLogin,
   agentCreator,
   agentAssignee,
   agentAutoArchive,

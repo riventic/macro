@@ -99,16 +99,13 @@ impl S3Client {
         key: &str,
         expiry_seconds: u64,
     ) -> anyhow::Result<String> {
-        let presigned = self
-            .inner
-            .get_object()
-            .bucket(&self.document_storage_bucket)
-            .key(key)
-            .presigned(s3::presigning::PresigningConfig::expires_in(
-                std::time::Duration::from_secs(expiry_seconds),
-            )?)
-            .await?;
-        Ok(macro_aws_config::transform_aws_url(presigned.uri()))
+        documents_outbound::s3_upload_url::presign_document_get(
+            &self.inner,
+            &self.document_storage_bucket,
+            key,
+            expiry_seconds,
+        )
+        .await
     }
 
     pub async fn get_snapshot_presigned_url(&self, key: &str) -> anyhow::Result<String> {

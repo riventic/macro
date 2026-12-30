@@ -8,7 +8,9 @@
 # Contexts: the upstream checkout (default) and this directory (`self`).
 FROM oven/bun:1.3.5-slim@sha256:6111acec4c5a703f2069d6e681967c047920ff2883e7e5a5e64f4ac95ddeb27f AS bun
 
-FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
+
+FROM runtime AS build
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 COPY . .
@@ -18,7 +20,7 @@ RUN bun run prebuild \
     && node /app/node_modules/wrangler/bin/wrangler.js deploy --env local --dry-run --outdir /out/dist \
     && test -f /out/dist/index.js
 
-FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+FROM runtime
 # workerd reads the system CA store for its calls to the model providers.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \

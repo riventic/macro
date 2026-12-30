@@ -202,25 +202,12 @@ class Transcriber(Agent):
         self._audio_buffered_samples: int = 0
         self._audio_sample_rate: int | None = None
         self._audio_num_channels: int | None = None
-        # Wall-clock estimate of the STT stream's t=0 (the moment the STT
-        # began consuming this participant's audio). Each FINAL gives us
-        # an upper bound — `now() - words[-1].end_time` is at most
-        # `true_t0 + final_delivery_lag` — so the MIN across FINALs
-        # converges to the true value. Used to translate the STT's
-        # stream-relative word offsets into absolute UTC for segment
-        # timestamps and to anchor the recording timeline on the server.
+        # Estimate stream start from the earliest delivery time minus the
+        # corresponding speech end. Later decoding delays cannot move it forward.
         self._stream_t0_wall: datetime | None = None
-        # Min/max STT-stream-relative word offsets (seconds) seen
-        # across FINALs within the current turn. Combined with
-        # `_stream_t0_wall` these give ended_at without baking in
-        # FINAL-delivery lag. The on-prem STT gives each utterance one word
-        # spanning its Silero VAD bounds, so the offsets are alignments and
-        # need no speech-onset correction: with no interim transcripts, a
-        # turn's text arrives only after decoding, by when the next turn may
-        # have started, and an onset picked by arrival time would be that
-        # turn's.
-        self._pending_first_word_offset: float | None = None
-        self._pending_last_word_offset: float | None = None
+        # A turn can contain several final utterances.
+        self._pending_first_offset: float | None = None
+        self._pending_last_offset: float | None = None
         # Resemblyzer turn-level clustering is the source of
         # diarizedSpeakerId. A turn too short or noisy to embed reuses the
         # previous turn's id: on one participant's track it is most likely
@@ -343,15 +330,9 @@ class Transcriber(Agent):
                 event.type == stt_pkg.SpeechEventType.FINAL_TRANSCRIPT
             ):
                 alt = event.alternatives[0] if event.alternatives else None
-                words = list(getattr(alt, "words", None) or ())
-                if words:
-                    first_offset = words[0].start_time
-                    last_offset = words[-1].end_time
-
-                    # Refine stream-t0 estimate. `now() - last_word.end_time`
-                    # bounds true_t0 from above (because now() arrives at
-                    # least final_delivery_lag after the last word ended);
-                    # the MIN across FINALs is our best estimate.
+                if alt and alt.end_time > alt.start_time:
+                    first_offset = alt.start_time
+                    last_offset = alt.end_time
                     implied_t0 = datetime.now(timezone.utc) - timedelta(
                         seconds=last_offset
                     )
@@ -362,15 +343,15 @@ class Transcriber(Agent):
                         self._stream_t0_wall = implied_t0
 
                     if (
-                        self._pending_first_word_offset is None
-                        or first_offset < self._pending_first_word_offset
+                        self._pending_first_offset is None
+                        or first_offset < self._pending_first_offset
                     ):
-                        self._pending_first_word_offset = first_offset
+                        self._pending_first_offset = first_offset
                     if (
-                        self._pending_last_word_offset is None
-                        or last_offset > self._pending_last_word_offset
+                        self._pending_last_offset is None
+                        or last_offset > self._pending_last_offset
                     ):
-                        self._pending_last_word_offset = last_offset
+                        self._pending_last_offset = last_offset
             yield event
 
     async def on_user_turn_completed(
@@ -378,12 +359,12 @@ class Transcriber(Agent):
     ):
         content = new_message.text_content
         # Snapshot pending state and clear unconditionally so an empty-content
-        # turn (e.g. VAD ended a turn with no final text) can't leak word
+        # turn (e.g. VAD ended a turn with no final text) can't leak speech
         # offsets into the next turn's accumulators.
-        first_word_offset = self._pending_first_word_offset
-        last_word_offset = self._pending_last_word_offset
-        self._pending_first_word_offset = None
-        self._pending_last_word_offset = None
+        first_offset = self._pending_first_offset
+        last_offset = self._pending_last_offset
+        self._pending_first_offset = None
+        self._pending_last_offset = None
         # Always drain the audio buffer at turn boundary even on empty
         # content so leftover frames don't bleed into the next turn's
         # embedding. _compute_voice_embedding returns None when there's
@@ -396,11 +377,11 @@ class Transcriber(Agent):
             now = datetime.now(timezone.utc)
             if (
                 self._stream_t0_wall is not None
-                and first_word_offset is not None
-                and last_word_offset is not None
+                and first_offset is not None
+                and last_offset is not None
             ):
-                started_at = self._stream_t0_wall + timedelta(seconds=first_word_offset)
-                ended_at = self._stream_t0_wall + timedelta(seconds=last_word_offset)
+                started_at = self._stream_t0_wall + timedelta(seconds=first_offset)
+                ended_at = self._stream_t0_wall + timedelta(seconds=last_offset)
             else:
                 started_at = now
                 ended_at = now

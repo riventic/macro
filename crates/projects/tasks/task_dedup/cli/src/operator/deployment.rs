@@ -55,6 +55,9 @@ pub(crate) fn check_process_overrides(
                     "DATABASE_URL"
                         | "LOCAL_AWS_URL"
                         | "INTERNAL_API_SECRET_KEY"
+                        | "TASK_DEDUP_PROVIDER"
+                        | "MELIOUS_BASE_URL"
+                        | LexicalServiceUrl::OVERRIDE_ENV_VAR_NAME
                         | "OPENAI_BASE_URL"
                         | "OPENAI_API_BASE"
                         | "OPENAI_ORG_ID"
@@ -68,9 +71,6 @@ pub(crate) fn check_process_overrides(
         if postgres
             || deployment_override
             || local_proxy
-            // The local stack names its lexical service with the override.
-            || (!matches!(environment, Environment::Local)
-                && key == LexicalServiceUrl::OVERRIDE_ENV_VAR_NAME)
             || matches!(
                 key.as_ref(),
                 "LOG_SENSITIVE_BODIES" | GoogleGenerativeAiApiUrl::OVERRIDE_ENV_VAR_NAME

@@ -26,6 +26,7 @@ import { isTauri } from '@core/util/platform';
 import { platformFetch } from '@core/util/platformFetch';
 import type { ResultError } from '@core/util/result';
 import { type SafeFetchInit, statusError } from '@core/util/safeFetch';
+import { getWebOrigin } from '@core/util/webOrigin';
 import type { IDocumentStorageServiceFile } from '@filesystem/file';
 import type { SerializedEditorState } from 'lexical';
 import { err, ok, type Result } from 'neverthrow';
@@ -250,11 +251,6 @@ const dssHost = SERVER_HOSTS['document-storage-service'];
 
 const CRM_RECORD_PATHS = { company: 'companies', contact: 'contacts' } as const;
 const syncServiceWorkerHost = SYNC_SERVICE_HOSTS.worker;
-const syncOrigin =
-  import.meta.env.VITE_RIVENTIC_ORIGIN ??
-  (import.meta.env.MODE === 'development'
-    ? 'https://dev.macro.com'
-    : 'https://macro.com');
 
 export function dssFetch(
   url: string,
@@ -1851,7 +1847,7 @@ export const storageServiceClient = {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
-          ...(isTauri() && { Origin: syncOrigin }),
+          ...(isTauri() && { Origin: getWebOrigin() }),
         },
         method: 'GET',
       }
