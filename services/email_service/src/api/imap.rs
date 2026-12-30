@@ -16,6 +16,7 @@ use macro_authorization_core::models::CredentialOrigin;
 use macro_authorization_inbound::AccountHolderOrInternal;
 use macro_authorization_inbound::MacroAuthorizationExtractor;
 use macro_authorization_inbound::is_program_run;
+use macro_user_id::user_id::MacroUserIdStr;
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -88,6 +89,7 @@ impl IntoResponse for ConnectionError {
             ImapConnectionError::AddressUnverified => {
                 (StatusCode::FORBIDDEN, Code::AddressUnverified)
             }
+            ImapConnectionError::DomainNotAllowed => (StatusCode::FORBIDDEN, Code::Forbidden),
             ImapConnectionError::ProviderConflict => (StatusCode::CONFLICT, Code::ProviderConflict),
             ImapConnectionError::Changed => (StatusCode::CONFLICT, Code::ConnectionChanged),
             ImapConnectionError::PaymentRequired => {
@@ -240,15 +242,46 @@ pub(crate) async fn connect(
 ) -> Result<Json<ImapConnectResponse>, ConnectionError> {
     let user = authorization.authorization.user;
     authorize_connection_principal(&user.origin, user.attribution(), &headers)?;
+    let (actor, credential_owner) = if matches!(user.origin, CredentialOrigin::Internal) {
+        internal_connection_principal(&ctx, &user.macro_user_id, &input).await?
+    } else {
+        (
+            user.macro_user_id.clone(),
+            user.user_context.fusion_user_id.to_string(),
+        )
+    };
     let link_id = ctx
         .imap_connections
-        .connect(
-            user.macro_user_id.clone(),
-            &user.user_context.fusion_user_id.to_string(),
-            input,
-        )
+        .connect(actor, &credential_owner, input)
         .await?;
     Ok(Json(ImapConnectResponse { link_id }))
+}
+
+/// An internal service (the internal API key) may connect a user's own sign-in
+/// address for them, never another address. The stored user, not the request
+/// headers, names the owner and its FusionAuth id.
+async fn internal_connection_principal(
+    ctx: &ApiContext,
+    acting: &MacroUserIdStr<'static>,
+    input: &ImapConnectRequest,
+) -> Result<(MacroUserIdStr<'static>, String), ConnectionError> {
+    let (actor, credential_owner) = ctx
+        .imap_connections
+        .repository
+        .account(acting)
+        .await?
+        .ok_or(ImapConnectionError::Provider(
+            imap_engine_core::models::Error::NotFound,
+        ))?;
+    if !input
+        .email_address
+        .0
+        .as_ref()
+        .eq_ignore_ascii_case(actor.email_str())
+    {
+        return Err(ImapConnectionError::PersonRequired.into());
+    }
+    Ok((actor, credential_owner))
 }
 
 fn authorize_connection_principal(
@@ -256,7 +289,11 @@ fn authorize_connection_principal(
     attribution: CredentialAttribution,
     headers: &HeaderMap,
 ) -> Result<(), ConnectionError> {
-    if !matches!(origin, CredentialOrigin::Session) || is_program_run(attribution, headers) {
+    if !matches!(
+        origin,
+        CredentialOrigin::Session | CredentialOrigin::Internal
+    ) || is_program_run(attribution, headers)
+    {
         return Err(ImapConnectionError::PersonRequired.into());
     }
     Ok(())

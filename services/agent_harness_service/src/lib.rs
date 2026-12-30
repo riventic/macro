@@ -604,6 +604,23 @@ pub async fn run() -> anyhow::Result<()> {
         config.ai_pricing(),
         config.settlement_route(auth_rpc_client.clone()),
     );
+    // Command K and the activity summary line route by id; an id with no registered
+    // provider falls back to the default model without an error, so refuse it here.
+    for (name, model) in [
+        (
+            "UNIVERSAL_INPUT_MODEL",
+            universal_input_outbound::extraction_model(),
+        ),
+        (
+            "ACTIVITY_SUMMARY_MODEL",
+            agent_session_outbound::activity_summarizer::activity_summary_model(),
+        ),
+    ] {
+        anyhow::ensure!(
+            agent_loop::is_routable(model)?,
+            "{name} {model} routes to no registered provider"
+        );
+    }
     let input_service = Arc::new(universal_input_core::UniversalInputService::new(
         config
             .typesafe_api_key

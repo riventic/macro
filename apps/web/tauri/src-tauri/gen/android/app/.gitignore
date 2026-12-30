@@ -5,3 +5,4 @@
 /tauri.build.gradle.kts
 /proguard-tauri.pro
 /tauri.properties
+/src/main/java/ai/riventic/macroapp/generated

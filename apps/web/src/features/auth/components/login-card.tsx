@@ -1,5 +1,6 @@
 import { MacroMarkTile } from '@app/features/onboarding/components/macro-mark-icon';
 import { OnboardingShell } from '@app/features/onboarding/components/onboarding-shell';
+import { t } from '@app/lib/i18n';
 import { type JSX, Show } from 'solid-js';
 
 /** The centered sign-in card, framed and styled like onboarding's slides. */
@@ -10,6 +11,29 @@ export function LoginCard(props: {
   agentSignup?: boolean;
   children: JSX.Element;
 }) {
+  if (import.meta.env.VITE_RIVENTIC_ORIGIN) {
+    return (
+      <OnboardingShell>
+        <div class="mx-auto flex w-full max-w-sm flex-col items-center text-center">
+          <img
+            class="size-20 rounded-2xl"
+            src={new URL('./riventic-mark.svg', import.meta.url).href}
+            alt=""
+          />
+          <h1 class="mt-6 text-3xl font-medium">Riventic Macro</h1>
+          <div class="mt-8 w-full text-left">{props.children}</div>
+          <a
+            href={`https://github.com/riventic/macro/tree/${import.meta.env.VITE_RIVENTIC_REVISION}`}
+            class="mt-8 text-xs text-ink-muted underline underline-offset-2"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('workspaceLogin.source')}
+          </a>
+        </div>
+      </OnboardingShell>
+    );
+  }
   return (
     <OnboardingShell>
       <div class="mx-auto flex w-full max-w-sm flex-col items-center text-center">

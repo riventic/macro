@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use url::Url;
 
+pub const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+pub const APP_SCHEME: &str = if MOBILE { "riventic-macro" } else { "macro" };
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 #[non_exhaustive]
@@ -11,12 +14,12 @@ pub struct MacroScheme(pub Url);
 
 impl MacroScheme {
     pub fn new(url: Url) -> Result<Self, SchemeError> {
-        let "macro" = url.scheme() else {
+        if url.scheme() != APP_SCHEME {
             return Err(SchemeError::InvalidScheme {
-                expected: "macro".to_string(),
+                expected: APP_SCHEME.to_string(),
                 found: url.scheme().to_string(),
             });
-        };
+        }
         Ok(Self(url))
     }
     /// turn a http(s) url into a macro scheme url
@@ -46,8 +49,8 @@ impl MacroScheme {
         }
         let query = url.query();
         let mut inner = match query {
-            Some(q) => format!("macro:///{rest}?{q}"),
-            None => format!("macro:///{rest}"),
+            Some(q) => format!("{APP_SCHEME}:///{rest}?{q}"),
+            None => format!("{APP_SCHEME}:///{rest}"),
         }
         .parse::<Url>()?;
         inner.set_fragment(fragment);

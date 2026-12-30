@@ -18,6 +18,35 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct PgImapConnections(pub PgPool);
 
+impl PgImapConnections {
+    /// The stored Macro user id (its exact case) and FusionAuth user id for
+    /// `actor`, for a connection an internal service makes on the user's
+    /// behalf. `None` when no such user exists.
+    pub async fn account(
+        &self,
+        actor: &MacroUserIdStr<'_>,
+    ) -> Result<Option<(MacroUserIdStr<'static>, String)>, ImapConnectionError> {
+        let Some((id, owner)) = sqlx::query_as::<_, (String, Uuid)>(
+            r#"
+            SELECT id, macro_user_id
+            FROM "User"
+            WHERE lower(id) = lower($1)
+            ORDER BY id = $1 DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(actor.as_ref())
+        .fetch_optional(&self.0)
+        .await
+        .map_err(failure)?
+        else {
+            return Ok(None);
+        };
+        let id = MacroUserIdStr::try_from(id).map_err(|_| ImapConnectionError::Unavailable)?;
+        Ok(Some((id, owner.to_string())))
+    }
+}
+
 pub(super) fn failure(error: sqlx::Error) -> ImapConnectionError {
     tracing::error!(error=?email_outbound::mailbox_pg::database_failure(&error),"IMAP connection persistence failed");
     ImapConnectionError::Unavailable
@@ -873,6 +902,9 @@ pub struct ImapEnrollment(pub Option<feature_flags_outbound::FeatureFlagsClient>
 impl ImapConnectionEnrollment for ImapEnrollment {
     async fn enabled(&self, actor: &MacroUserIdStr<'_>) -> bool {
         use feature_flags_core::FeatureFlags;
+        if let Some(allowed) = email_types::service::link::imap_address_allowed(actor.email_str()) {
+            return allowed;
+        }
         let Some(flags) = &self.0 else { return false };
         flags
             .load(actor)

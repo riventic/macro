@@ -61,7 +61,7 @@ async fn run(cli: Cli) -> anyhow::Result<Outcome> {
     let selection = cli.selection()?;
     let target = Target::new(environment).await?;
     let options = target.database_options(COMMAND, true).await?;
-    let lexical_url = target.lexical_url();
+    let lexical_url = target.lexical_url()?;
     tracing::info!(%environment, host = options.get_host(), %lexical_url, "starting read-only task corpus pull");
 
     let pool = deployment::connect(options).await?;

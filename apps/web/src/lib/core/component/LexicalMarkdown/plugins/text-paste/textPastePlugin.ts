@@ -12,7 +12,7 @@ import {
 } from '@core/block';
 import { shouldUseMobileClipboardImageRecovery } from '@core/mobile/mobileClipboardImageRecovery';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { isValidMacroAppHostname } from '@core/util/macroAppUrl';
+import { isMacroAppOrigin } from '@core/util/macroAppUrl';
 import { $isCodeNode } from '@lexical/code';
 import { $createLinkNode, $isLinkNode, LinkNode } from '@lexical/link';
 import { $findMatchingParent, mergeRegister } from '@lexical/utils';
@@ -83,10 +83,7 @@ const ValidBlockNames = [...BlockRegistry, ...BlockAliasRegistry];
 export function parseMacroAppUrl(text: string): MacroAppUrlParsed {
   try {
     const url: URL = new URL(text);
-    if (
-      !url.pathname.startsWith('/app/') ||
-      !isValidMacroAppHostname(url.hostname)
-    ) {
+    if (!url.pathname.startsWith('/app/') || !isMacroAppOrigin(url)) {
       return {
         isValid: false,
         id: undefined,

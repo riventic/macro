@@ -22,9 +22,7 @@ from livekit.agents import (
     JobContext,
     JobProcess,
     StopResponse,
-    UserStateChangedEvent,
     cli,
-    inference,
     llm,
     room_io,
     stt as stt_pkg,
@@ -32,6 +30,8 @@ from livekit.agents import (
     WorkerOptions,
 )
 from livekit.plugins import silero
+
+from onprem_stt import SpeechSidecarSTT
 
 # `resemblyzer==0.1.4` imports `webrtcvad==2.0.10`, which calls
 # `pkg_resources.get_distribution("webrtcvad").version` at import time.
@@ -66,6 +66,7 @@ logger = logging.getLogger("macro-transcriber")
 
 MACRO_API_URL = os.environ.get("MACRO_API_URL", "http://localhost:8080")
 INTERNAL_CALL_SECRET = os.environ.get("INTERNAL_CALL_SECRET", "")
+SPEECH_TIMEOUT_SECONDS = 60.0
 
 # Cosine distance threshold for in-call Resemblyzer speaker clustering.
 # Lower = stricter / more new diarized ids; higher = looser / more reuse.
@@ -175,24 +176,17 @@ class Transcriber(Agent):
         participant_identity: str,
         channel_id: str,
         http_client: httpx.AsyncClient,
+        vad: silero.VAD,
+        speech_service_url: str,
         voice_encoder: VoiceEncoder | None = None,
     ):
         super().__init__(
             instructions="Transcribe user speech.",
-            # No language: the model detects the spoken language and follows
-            # speakers who switch languages mid-call. AssemblyAI advises
-            # against listing languages unless they are known in advance.
-            # The model punctuates and formats on its own.
-            stt=inference.STT(
-                "assemblyai/assemblyai-stt-3-7-realtime-agent",
-                extra_kwargs={
-                    # ms of silence before the model must end a turn, even
-                    # without terminal punctuation. Through LiveKit this
-                    # model's default is shorter than AssemblyAI's API
-                    # default of 1000, so short pauses end turns and split
-                    # hesitant speakers mid-sentence.
-                    "max_turn_silence": 1000,
-                },
+            stt=SpeechSidecarSTT(
+                base_url=speech_service_url,
+                vad=vad,
+                http_client=http_client,
+                timeout_seconds=SPEECH_TIMEOUT_SECONDS,
             ),
         )
         self.participant_identity = participant_identity
@@ -208,32 +202,12 @@ class Transcriber(Agent):
         self._audio_buffered_samples: int = 0
         self._audio_sample_rate: int | None = None
         self._audio_num_channels: int | None = None
-        # Wall-clock estimate of the STT stream's t=0 (the moment the STT
-        # began consuming this participant's audio). Each FINAL gives us
-        # an upper bound — `now() - words[-1].end_time` is at most
-        # `true_t0 + final_delivery_lag` — so the MIN across FINALs
-        # converges to the true value. Used to translate the STT's
-        # stream-relative word offsets into absolute UTC for segment
-        # timestamps and to anchor the recording timeline on the server.
+        # Estimate stream start from the earliest delivery time minus the
+        # corresponding speech end. Later decoding delays cannot move it forward.
         self._stream_t0_wall: datetime | None = None
-        # Min/max STT-stream-relative word offsets (seconds) seen
-        # across FINALs within the current turn. Combined with
-        # `_stream_t0_wall` these give ended_at without baking in
-        # FINAL-delivery lag. The model's word times are not alignments:
-        # a turn's first word starts where the previous turn ended (0.0 for
-        # the first), so the start is corrected with VAD speech onsets.
-        self._pending_first_word_offset: float | None = None
-        self._pending_last_word_offset: float | None = None
-        # Wall-clock instants Silero VAD heard this participant start
-        # speaking, oldest first. A turn starts at the last onset before its
-        # first transcript text arrived, so a cough or click that produced
-        # no text never becomes a start. The onset a turn used is the lower
-        # bound for the next, so speech that spans two turns doesn't start
-        # both. Later onsets are kept past a turn's completion because the
-        # next turn's onset can arrive before this turn's callback runs.
-        self._speech_onsets: deque[datetime] = deque(maxlen=64)
-        self._last_used_onset: datetime | None = None
-        self._pending_first_text_at: datetime | None = None
+        # A turn can contain several final utterances.
+        self._pending_first_offset: float | None = None
+        self._pending_last_offset: float | None = None
         # Resemblyzer turn-level clustering is the source of
         # diarizedSpeakerId. A turn too short or noisy to embed reuses the
         # previous turn's id: on one participant's track it is most likely
@@ -244,38 +218,6 @@ class Transcriber(Agent):
             participant_identity=participant_identity,
         )
         self._last_diarized_speaker_id: str | None = None
-
-    async def on_enter(self) -> None:
-        self.session.on("user_state_changed", self._on_user_state_changed)
-
-    async def on_exit(self) -> None:
-        self.session.off("user_state_changed", self._on_user_state_changed)
-
-    def _on_user_state_changed(self, ev: UserStateChangedEvent) -> None:
-        # For "speaking", created_at is VAD's speech start, back-dated by
-        # the speech it needed to detect it.
-        if ev.new_state == "speaking":
-            self._speech_onsets.append(
-                datetime.fromtimestamp(ev.created_at, timezone.utc)
-            )
-
-    def _take_speech_onset(self, first_text_at: datetime) -> datetime | None:
-        """Return the last onset after the previous turn's and not after
-        `first_text_at`, dropping it and every earlier onset."""
-        lower_bound = self._last_used_onset
-        onset = max(
-            (
-                o
-                for o in self._speech_onsets
-                if (lower_bound is None or o > lower_bound) and o <= first_text_at
-            ),
-            default=None,
-        )
-        if onset is not None:
-            while self._speech_onsets and self._speech_onsets[0] <= onset:
-                self._speech_onsets.popleft()
-            self._last_used_onset = onset
-        return onset
 
     def _resolve_embedding_diarized_speaker_id(
         self, embedding: list[float] | None
@@ -384,32 +326,13 @@ class Transcriber(Agent):
                 yield frame
 
         async for event in super().stt_node(_tee(), model_settings):
-            if (
-                isinstance(event, stt_pkg.SpeechEvent)
-                and event.type
-                in (
-                    stt_pkg.SpeechEventType.INTERIM_TRANSCRIPT,
-                    stt_pkg.SpeechEventType.FINAL_TRANSCRIPT,
-                )
-                and event.alternatives
-                and event.alternatives[0].text
-                and self._pending_first_text_at is None
-            ):
-                self._pending_first_text_at = datetime.now(timezone.utc)
-
             if isinstance(event, stt_pkg.SpeechEvent) and (
                 event.type == stt_pkg.SpeechEventType.FINAL_TRANSCRIPT
             ):
                 alt = event.alternatives[0] if event.alternatives else None
-                words = list(getattr(alt, "words", None) or ())
-                if words:
-                    first_offset = words[0].start_time
-                    last_offset = words[-1].end_time
-
-                    # Refine stream-t0 estimate. `now() - last_word.end_time`
-                    # bounds true_t0 from above (because now() arrives at
-                    # least final_delivery_lag after the last word ended);
-                    # the MIN across FINALs is our best estimate.
+                if alt and alt.end_time > alt.start_time:
+                    first_offset = alt.start_time
+                    last_offset = alt.end_time
                     implied_t0 = datetime.now(timezone.utc) - timedelta(
                         seconds=last_offset
                     )
@@ -420,15 +343,15 @@ class Transcriber(Agent):
                         self._stream_t0_wall = implied_t0
 
                     if (
-                        self._pending_first_word_offset is None
-                        or first_offset < self._pending_first_word_offset
+                        self._pending_first_offset is None
+                        or first_offset < self._pending_first_offset
                     ):
-                        self._pending_first_word_offset = first_offset
+                        self._pending_first_offset = first_offset
                     if (
-                        self._pending_last_word_offset is None
-                        or last_offset > self._pending_last_word_offset
+                        self._pending_last_offset is None
+                        or last_offset > self._pending_last_offset
                     ):
-                        self._pending_last_word_offset = last_offset
+                        self._pending_last_offset = last_offset
             yield event
 
     async def on_user_turn_completed(
@@ -436,14 +359,12 @@ class Transcriber(Agent):
     ):
         content = new_message.text_content
         # Snapshot pending state and clear unconditionally so an empty-content
-        # turn (e.g. VAD ended a turn with no final text) can't leak word
+        # turn (e.g. VAD ended a turn with no final text) can't leak speech
         # offsets into the next turn's accumulators.
-        first_word_offset = self._pending_first_word_offset
-        last_word_offset = self._pending_last_word_offset
-        first_text_at = self._pending_first_text_at
-        self._pending_first_word_offset = None
-        self._pending_last_word_offset = None
-        self._pending_first_text_at = None
+        first_offset = self._pending_first_offset
+        last_offset = self._pending_last_offset
+        self._pending_first_offset = None
+        self._pending_last_offset = None
         # Always drain the audio buffer at turn boundary even on empty
         # content so leftover frames don't bleed into the next turn's
         # embedding. _compute_voice_embedding returns None when there's
@@ -456,18 +377,14 @@ class Transcriber(Agent):
             now = datetime.now(timezone.utc)
             if (
                 self._stream_t0_wall is not None
-                and first_word_offset is not None
-                and last_word_offset is not None
+                and first_offset is not None
+                and last_offset is not None
             ):
-                started_at = self._stream_t0_wall + timedelta(seconds=first_word_offset)
-                ended_at = self._stream_t0_wall + timedelta(seconds=last_word_offset)
+                started_at = self._stream_t0_wall + timedelta(seconds=first_offset)
+                ended_at = self._stream_t0_wall + timedelta(seconds=last_offset)
             else:
                 started_at = now
                 ended_at = now
-
-            onset = self._take_speech_onset(first_text_at or now)
-            if onset is not None:
-                started_at = min(max(started_at, onset), ended_at)
 
             extra = new_message.extra if isinstance(new_message.extra, dict) else {}
             source_id = (
@@ -597,12 +514,13 @@ class MultiUserTranscriber:
 
     async def _start_session(self, participant: rtc.RemoteParticipant) -> AgentSession:
         session = AgentSession(vad=self.ctx.proc.userdata["vad"])
-        is_first = len(self._sessions) == 0
         await session.start(
             agent=Transcriber(
                 participant_identity=participant.identity,
                 channel_id=self.ctx.room.name,
                 http_client=self.http_client,
+                vad=self.ctx.proc.userdata["vad"],
+                speech_service_url=self.ctx.proc.userdata["speech_service_url"],
                 voice_encoder=self.ctx.proc.userdata.get("voice_encoder"),
             ),
             room=self.ctx.room,
@@ -613,7 +531,9 @@ class MultiUserTranscriber:
                 audio_output=False,
                 participant_identity=participant.identity,
             ),
-            record=is_first,
+            # Egress records the room. Concurrent speakers cannot both own
+            # LiveKit's primary agent recording.
+            record=False,
         )
         return session
 
@@ -639,6 +559,9 @@ async def entrypoint(ctx: JobContext):
 
 
 def prewarm(proc: JobProcess):
+    # On-prem STT sidecar (faster-whisper). Required: no cloud STT stands in for it.
+    # Read here, not at import: the image build imports this file (`download-files`).
+    proc.userdata["speech_service_url"] = os.environ["SPEECH_SERVICE_URL"]
     proc.userdata["vad"] = silero.VAD.load()
     # Load the Resemblyzer encoder once per worker process so per-turn
     # embedding doesn't pay the model-load cost on the hot path.

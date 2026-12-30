@@ -738,6 +738,7 @@ fn build_get_or_create_service_with_rtc<B: MacroEventBroker + Clone, Cn: Connect
             region: "us-east-1".to_string(),
             access_key: "access-key".to_string(),
             secret: "secret".to_string(),
+            endpoint: None,
         })
     } else {
         service

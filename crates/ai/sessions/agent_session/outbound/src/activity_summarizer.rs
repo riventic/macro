@@ -9,13 +9,28 @@ use agent_session_core::activity_summary::{ActivityDigest, ActivitySummarizer};
 use std::sync::Arc;
 use {ai_usage_core::UsageContext, ai_usage_core::UsageRecorder};
 
-/// Fast and cheap; already serving Command K's extraction.
-const ACTIVITY_SUMMARY_MODEL: &str = "fireworks/nemotron-lightning-3p5-30b-a3b";
+/// Upstream's model: fast and cheap; already serving Command K's extraction.
+const DEFAULT_ACTIVITY_SUMMARY_MODEL: &str = "fireworks/nemotron-lightning-3p5-30b-a3b";
 const ACTIVITY_SUMMARY_SYSTEM_PROMPT: &str = include_str!("activity_summarizer_prompt.md");
 /// Longest line kept, in characters; the prompt asks for far less.
 const MAX_SUMMARY_CHARS: usize = 60;
 
-/// Summarizes with [`ACTIVITY_SUMMARY_MODEL`], recording usage through `recorder`.
+/// Routing id of the summary model: `ACTIVITY_SUMMARY_MODEL` when set (e.g.
+/// `melious/<id>`), else `DEFAULT_ACTIVITY_SUMMARY_MODEL`. Read once. The id must
+/// route: an unroutable one falls back to the default model without an error, so the
+/// host checks it at start.
+#[must_use]
+pub fn activity_summary_model() -> &'static str {
+    static MODEL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        std::env::var("ACTIVITY_SUMMARY_MODEL")
+            .ok()
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(|| DEFAULT_ACTIVITY_SUMMARY_MODEL.to_owned())
+    });
+    &MODEL
+}
+
+/// Summarizes with [`activity_summary_model`], recording usage through `recorder`.
 #[derive(Clone)]
 pub struct NemotronActivitySummarizer {
     recorder: Arc<dyn UsageRecorder>,
@@ -34,7 +49,7 @@ impl ActivitySummarizer for NemotronActivitySummarizer {
         name = "agent.session.activity_summary.complete",
         skip_all,
         err,
-        fields(gen_ai.request.model = ACTIVITY_SUMMARY_MODEL)
+        fields(gen_ai.request.model = activity_summary_model())
     )]
     async fn summarize(
         &self,
@@ -47,7 +62,7 @@ impl ActivitySummarizer for NemotronActivitySummarizer {
             "steps": digest.steps,
         });
         let response = complete_with_history_and_params(
-            ACTIVITY_SUMMARY_MODEL,
+            activity_summary_model(),
             ACTIVITY_SUMMARY_SYSTEM_PROMPT,
             vec![Message::user(input.to_string())],
             Some(serde_json::json!({

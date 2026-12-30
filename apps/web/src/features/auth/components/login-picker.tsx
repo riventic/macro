@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import IconApple from '@icon/macro-apple.svg';
 import IconGoogle from '@icon/macro-google.svg';
 import IconMicrosoft from '@icon/microsoft-color.svg';
@@ -13,6 +14,17 @@ export function LoginPicker(props: {
   onApple: () => void;
   onEmail: () => void;
 }) {
+  if (import.meta.env.VITE_RIVENTIC_ORIGIN) {
+    // The deployment routes the standard OAuth login through Keycloak.
+    return (
+      <div class="flex flex-col gap-3">
+        <AuthButton autofocus onClick={props.onGoogle}>
+          {t('workspaceLogin.signIn')}
+        </AuthButton>
+        <p>{t('workspaceLogin.vpn')}</p>
+      </div>
+    );
+  }
   return (
     <div class="flex flex-col gap-3">
       <AuthButton autofocus onClick={props.onGoogle}>

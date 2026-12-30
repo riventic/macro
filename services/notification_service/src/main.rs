@@ -5,7 +5,7 @@ use ::notification_core::models::email_notification_digest::ports::DigestBatch;
 use ::notification_core::service::NotificationEgressService;
 use ::notification_inbound::notification_events_listener::NotificationEventsListener;
 use ::notification_inbound::worker::NotificationWorker;
-use ::notification_outbound::email::{EmailAdapter, SignedUnsubscribeLinks};
+use ::notification_outbound::email::{EmailAdapter, EmailTransport, SignedUnsubscribeLinks};
 use ::notification_outbound::fanout_notification_realtime::FanoutNotificationRealtimePublisher;
 use ::notification_outbound::fanout_realtime::FanoutRealtimeSender;
 use ::notification_outbound::kafka_notification_realtime::KafkaNotificationRealtimePublisher;
@@ -235,10 +235,13 @@ pub async fn main() -> anyhow::Result<()> {
         voip_bundle_id: None,
     };
 
-    let ses_client = aws_sdk_sesv2::Client::new(&aws_config);
+    let email_transport = EmailTransport::from_env(
+        aws_sdk_sesv2::Client::new(&aws_config),
+        &config.environment.to_string(),
+    );
     let email_adapter = SignedUnsubscribeLinks::new(
         EmailAdapter::new(
-            ses_client,
+            email_transport,
             crate::env::SENDER_ADDRESS.clone(),
             config.ses_configuration_set.value().map(str::to_owned),
         ),

@@ -1,5 +1,22 @@
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+    // Xcode filters the parent environment. Bind native routing to the bundled client.
+    let target = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
+    if matches!(target.as_str(), "ios" | "android") {
+        const ORIGIN: &str = "../../dist/workspace-origin.txt";
+        println!("cargo:rerun-if-changed={ORIGIN}");
+        let contents = std::fs::read_to_string(ORIGIN).expect("run riventic/mobile/build.sh web");
+        let origin = contents.trim();
+        let host = origin.strip_prefix("https://").expect("HTTPS origin");
+        assert!(
+            !host.is_empty()
+                && host.bytes().all(|b| b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || matches!(b, b'-' | b'.'))
+        );
+        println!("cargo:rustc-env=RIVENTIC_ORIGIN={origin}");
+        println!("cargo:rustc-env=RIVENTIC_HOST={host}");
+    }
+    if target == "ios" {
         // Android needs cdylib, so Cargo also emits an unused iOS dylib. CallKit's
         // Swift package is linked by Xcode into the final app, not by Cargo.
         // Defer only this symbol in the dylib; the shipped staticlib/app link

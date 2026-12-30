@@ -40,7 +40,6 @@ use documents_inbound::axum_router::DocumentRouterState;
 use documents_outbound::pg_document_repo::PgDocumentRepo;
 use documents_outbound::s3_upload_url::S3UploadUrlAdapter;
 use dynamodb_client::DynamodbClient;
-use embedding::embedding_provider::openai::TextEmbedding3Small;
 use entity_registry_core::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use github_inbound::pull_request_index_router::PullRequestIndexRouterState;
@@ -76,7 +75,7 @@ use std::{sync::Arc, time::Duration};
 use sync_service_client::SyncServiceClient;
 use task_dedup_core::service::{TaskDedupService, TaskDuplicateDetection};
 use task_dedup_outbound::{
-    cohere::CohereReranker,
+    TaskDedupProvider,
     connection_gateway::ConnectionGatewayTaskDedupNotifier,
     judge::AgentDuplicateJudge,
     postgres::{PgTaskMatchRepo, PgTaskVectorDb},
@@ -1100,6 +1099,9 @@ async fn run_server() -> anyhow::Result<()> {
                 region: region.as_ref().to_string(),
                 access_key: access_key.as_ref().to_string(),
                 secret: secret.as_ref().to_string(),
+                endpoint: config::CallRecordingS3Endpoint::new()
+                    .map(|endpoint| endpoint.as_ref().to_string())
+                    .filter(|endpoint| !endpoint.is_empty()),
             })
         }
         _ => None,
@@ -1134,12 +1136,20 @@ async fn run_server() -> anyhow::Result<()> {
         recording_storage,
         config.livekit_server_url.as_ref(),
     )
-    .with_summarizer(AiCallSummarizer::new(
-        ai_usage_outbound::composition::pg_recorder_with_enforcement(
+    .with_summarizer({
+        let recorder = ai_usage_outbound::composition::pg_recorder_with_enforcement(
             db.clone(),
             config.enable_ai_usage_enforcement,
-        ),
-    ));
+        );
+        // Unset or empty: upstream's model, and the router is built lazily as upstream does.
+        match config::CallSummaryModel::new()
+            .map(|model| model.as_ref().to_string())
+            .filter(|model| !model.is_empty())
+        {
+            Some(model) => AiCallSummarizer::with_model(recorder, model)?,
+            None => AiCallSummarizer::new(recorder),
+        }
+    });
     if let Some(secret) = internal_call_secret {
         call_service_builder = call_service_builder.with_internal_call_secret(secret);
     }
@@ -1760,11 +1770,7 @@ async fn run_server() -> anyhow::Result<()> {
         !openai_api_key.trim().is_empty(),
         "OpenAI API key is required for task dedup embeddings and dictation",
     );
-    let cohere_api_key = config.cohere_api_key.as_ref().to_owned();
-    anyhow::ensure!(
-        !cohere_api_key.trim().is_empty(),
-        "Cohere API key is required for task dedup reranking",
-    );
+    let task_dedup_provider = TaskDedupProvider::from_env()?;
     let dictation_state = dictation_inbound::axum_router::DictationRouterState::new(
         dictation_core::DictationServiceImpl::new(
             dictation_outbound::WhisperTranscriber::new(&config.openai_api_key)?,
@@ -1782,9 +1788,9 @@ async fn run_server() -> anyhow::Result<()> {
         authorization_state.clone(),
     );
     let task_dedup_service: Arc<dyn TaskDuplicateDetection> = Arc::new(TaskDedupService::new(
-        TextEmbedding3Small::new(openai_api_key),
+        task_dedup_provider.embedder(&openai_api_key)?,
         PgTaskVectorDb::new(db.clone()),
-        CohereReranker::new(cohere_api_key),
+        task_dedup_provider.reranker(config.cohere_api_key.as_ref())?,
         Arc::new(AgentDuplicateJudge::new(
             ai_usage_outbound::composition::pg_recorder_with_enforcement(
                 db.clone(),

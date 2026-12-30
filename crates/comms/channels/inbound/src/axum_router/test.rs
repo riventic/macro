@@ -80,6 +80,8 @@ struct TestAccessService {
     channel_view_only: bool,
     channel_role: EntityParticipantRole,
     permission_calls: Arc<Mutex<Vec<PermissionCall>>>,
+    access_checks: Arc<Mutex<Vec<(String, EntityType, AccessLevel)>>>,
+    merged_companies: std::collections::HashMap<Uuid, Uuid>,
 }
 
 impl TestAccessService {
@@ -108,6 +110,8 @@ impl TestAccessService {
             channel_view_only: false,
             channel_role: EntityParticipantRole::Member,
             permission_calls: Arc::default(),
+            access_checks: Arc::default(),
+            merged_companies: Default::default(),
         }
     }
 
@@ -125,6 +129,13 @@ impl TestAccessService {
 }
 
 impl EntityAccessService for TestAccessService {
+    async fn merged_crm_company_ids(
+        &self,
+        _company_ids: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, Uuid>, AccessError> {
+        Ok(self.merged_companies.clone())
+    }
+
     async fn get_users_by_entity(
         &self,
         _entity_id: &str,
@@ -182,10 +193,15 @@ impl EntityAccessService for TestAccessService {
     async fn check_access(
         &self,
         _user_id: Option<&MacroUserId<Lowercase<'_>>>,
-        _entity_id: &str,
-        _entity_type: EntityType,
-        _required_level: AccessLevel,
+        entity_id: &str,
+        entity_type: EntityType,
+        required_level: AccessLevel,
     ) -> Result<AccessLevel, AccessError> {
+        self.access_checks.lock().unwrap().push((
+            entity_id.to_string(),
+            entity_type,
+            required_level,
+        ));
         match self.mode {
             AccessMode::Allow => Ok(AccessLevel::View),
             AccessMode::Deny => Err(AccessError::Unauthorized),
@@ -571,6 +587,9 @@ impl ChannelService for JoinLinkService {
 
 #[derive(Clone, Default)]
 struct RecordingMutationService {
+    stored_source_type: &'static str,
+    created_mentions: Arc<Mutex<Vec<(String, String)>>>,
+    deleted_mentions: Arc<Mutex<Vec<Uuid>>>,
     pictures: Arc<Mutex<Vec<(String, Option<Uuid>)>>>,
     joins: Arc<Mutex<Vec<(Sender, Uuid)>>>,
     shares: Arc<Mutex<Vec<(String, Uuid, Vec<ReferencedShareItem>)>>>,
@@ -579,6 +598,32 @@ struct RecordingMutationService {
 }
 
 impl ChannelService for RecordingMutationService {
+    async fn create_entity_mention(
+        &self,
+        options: CreateEntityMentionOptions,
+    ) -> Result<channels_core::models::EntityMention, ChannelMutationErr> {
+        self.created_mentions.lock().unwrap().push((
+            options.source_entity_type.clone(),
+            options.source_entity_id.clone(),
+        ));
+        Ok(entity_mention(
+            &options.source_entity_type,
+            &options.source_entity_id,
+        ))
+    }
+
+    async fn get_entity_mention(
+        &self,
+        _id: Uuid,
+    ) -> Result<Option<channels_core::models::EntityMention>, ChannelMutationErr> {
+        Ok(Some(entity_mention(self.stored_source_type, "source-1")))
+    }
+
+    async fn delete_entity_mention(&self, id: Uuid) -> Result<bool, ChannelMutationErr> {
+        self.deleted_mentions.lock().unwrap().push(id);
+        Ok(true)
+    }
+
     async fn share_referenced_items_with_channel(
         &self,
         actor: MacroUserIdStr<'static>,
@@ -2104,4 +2149,154 @@ async fn batch_preview_refuses_more_than_the_cap_before_any_lookup() {
         .unwrap();
     assert_eq!(over_cap.status(), StatusCode::BAD_REQUEST);
     assert_eq!(*batches.lock().unwrap(), vec![MAX_BATCH_CHANNEL_IDS]);
+}
+
+fn entity_mention(source_type: &str, source_id: &str) -> channels_core::models::EntityMention {
+    channels_core::models::EntityMention {
+        id: Uuid::nil(),
+        source_entity_type: source_type.to_string(),
+        source_entity_id: source_id.to_string(),
+        entity_type: "crm_company".to_string(),
+        entity_id: "target".to_string(),
+        user_id: None,
+        created_at: Default::default(),
+    }
+}
+
+fn mention_router(service: RecordingMutationService, access: TestAccessService) -> Router {
+    channels_router(ChannelsRouterState::new(
+        service,
+        access,
+        authorization_state(),
+    ))
+    .layer(axum::middleware::map_request(attach_bearer))
+}
+
+async fn create_mention(
+    access: TestAccessService,
+    source_type: &str,
+    source_id: &str,
+) -> (StatusCode, Vec<(String, String)>) {
+    let service = RecordingMutationService::default();
+    let created = service.created_mentions.clone();
+    let request = Request::post("/mentions")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "source_entity_type": source_type,
+                "source_entity_id": source_id,
+                "entity_type": "crm_company",
+                "entity_id": "target",
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let response = mention_router(service, access)
+        .oneshot(request)
+        .await
+        .unwrap();
+    let created = created.lock().unwrap().clone();
+    (response.status(), created)
+}
+
+async fn delete_mention(
+    access: TestAccessService,
+    stored_source_type: &'static str,
+) -> (StatusCode, usize) {
+    let service = RecordingMutationService {
+        stored_source_type,
+        ..Default::default()
+    };
+    let deleted = service.deleted_mentions.clone();
+    let request = Request::delete(format!("/mentions/{}", Uuid::nil()))
+        .body(Body::empty())
+        .unwrap();
+    let response = mention_router(service, access)
+        .oneshot(request)
+        .await
+        .unwrap();
+    let deleted = deleted.lock().unwrap().len();
+    (response.status(), deleted)
+}
+
+const MENTION_SOURCES: [(&str, EntityType); 3] = [
+    ("document", EntityType::Document),
+    ("crm_company", EntityType::CrmCompany),
+    ("crm_contact", EntityType::CrmContact),
+];
+
+#[tokio::test]
+async fn mention_sources_require_edit_access_to_the_source() {
+    for (source_type, entity_type) in MENTION_SOURCES {
+        let access = TestAccessService::allow();
+        let checks = access.access_checks.clone();
+
+        let (status, created) = create_mention(access.clone(), source_type, "source-1").await;
+        assert_eq!(status, StatusCode::CREATED, "{source_type}");
+        assert_eq!(
+            created,
+            vec![(source_type.to_string(), "source-1".to_string())]
+        );
+        assert_eq!(
+            delete_mention(access, source_type).await,
+            (StatusCode::OK, 1),
+            "{source_type}"
+        );
+
+        let check = ("source-1".to_string(), entity_type, AccessLevel::Edit);
+        assert_eq!(*checks.lock().unwrap(), vec![check.clone(), check]);
+    }
+}
+
+#[tokio::test]
+async fn mention_sources_without_access_are_refused() {
+    for (source_type, _) in MENTION_SOURCES {
+        let (status, created) =
+            create_mention(TestAccessService::deny(), source_type, "source-1").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{source_type}");
+        assert!(created.is_empty());
+        assert_eq!(
+            delete_mention(TestAccessService::deny(), source_type).await,
+            (StatusCode::UNAUTHORIZED, 0),
+            "{source_type}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn unknown_mention_source_type_is_refused() {
+    let access = TestAccessService::allow();
+    let checks = access.access_checks.clone();
+
+    let (status, created) = create_mention(access, "crm_pipeline", "source-1").await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(created.is_empty());
+    assert!(checks.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_merged_company_source_is_stored_under_the_company_it_was_merged_into() {
+    let (old, current) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let access = TestAccessService {
+        merged_companies: [(old, current)].into(),
+        ..TestAccessService::allow()
+    };
+    let checks = access.access_checks.clone();
+
+    let (status, created) = create_mention(access, "crm_company", &old.to_string()).await;
+
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        created,
+        vec![("crm_company".to_string(), current.to_string())]
+    );
+    assert_eq!(
+        *checks.lock().unwrap(),
+        vec![(
+            current.to_string(),
+            EntityType::CrmCompany,
+            AccessLevel::Edit
+        )]
+    );
 }

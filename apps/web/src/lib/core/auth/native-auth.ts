@@ -45,9 +45,12 @@ export async function openDesktopAuthSession(
 /** Create the callback before asking the backend to construct OAuth state. */
 export function createNativeAuthSession(iosCallbackHost: string) {
   const android = getNativeMobilePlatform() === 'android';
+  const scheme = import.meta.env.VITE_RIVENTIC_ORIGIN
+    ? 'riventic-macro'
+    : 'macro';
   const callbackUrl = android
-    ? `macro://android-auth/${crypto.randomUUID()}`
-    : `macro://${iosCallbackHost}`;
+    ? `${scheme}://android-auth/${crypto.randomUUID()}`
+    : `${scheme}://${iosCallbackHost}`;
 
   return {
     callbackUrl,
@@ -74,7 +77,11 @@ export function createNativeAuthSession(iosCallbackHost: string) {
             {
               payload: android
                 ? { authUrl, callbackUrl }
-                : { authUrl, callbackScheme: 'macro', ephemeralSession: false },
+                : {
+                    authUrl,
+                    callbackScheme: scheme,
+                    ephemeralSession: !!import.meta.env.VITE_RIVENTIC_ORIGIN,
+                  },
             }
           );
           span.setAttr(

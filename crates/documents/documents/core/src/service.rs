@@ -552,17 +552,24 @@ impl<
         )
     }
 
-    fn make_presigned_url(&self, key: &str) -> anyhow::Result<String> {
+    /// Signed URL for an object in the document storage bucket. Without CloudFront
+    /// signing (local mode) an S3-presigned GET, because an S3 with access checks
+    /// (SeaweedFS) refuses the bare distribution URL.
+    async fn make_presigned_url(&self, key: &str) -> anyhow::Result<String> {
+        if !self.cloudfront_config.signing_mode.should_sign_urls() {
+            return self
+                .upload_url_service
+                .get_document_storage_presigned_url(
+                    key,
+                    self.cloudfront_config.presigned_url_expiry_seconds,
+                )
+                .await;
+        }
         let constructed_url = self.cloudfront_url_for_key(key);
-        let options = self.get_signed_options();
-
-        let signed_url = if self.cloudfront_config.signing_mode.should_sign_urls() {
-            get_signed_url(&constructed_url, &options)?
-        } else {
-            constructed_url
-        };
-
-        Ok(signed_url)
+        Ok(get_signed_url(
+            &constructed_url,
+            &self.get_signed_options(),
+        )?)
     }
 
     async fn get_editable_url(
@@ -585,7 +592,7 @@ impl<
         let document_key =
             build_cloud_storage_bucket_document_key(owner, document_id, document_version_id);
 
-        let signed_url = self.make_presigned_url(&document_key)?;
+        let signed_url = self.make_presigned_url(&document_key).await?;
         Ok(LocationResponseData::PresignedUrl(signed_url))
     }
 
@@ -604,7 +611,7 @@ impl<
         let document_key =
             build_cloud_storage_bucket_document_key(owner, document_id, document_version_id);
 
-        let signed_url = self.make_presigned_url(&document_key)?;
+        let signed_url = self.make_presigned_url(&document_key).await?;
         Ok(LocationResponseData::PresignedUrl(signed_url))
     }
 
@@ -615,7 +622,7 @@ impl<
     ) -> anyhow::Result<LocationResponseData> {
         let document_key = build_docx_to_pdf_converted_document_key(owner, document_id);
 
-        let signed_url = self.make_presigned_url(&document_key)?;
+        let signed_url = self.make_presigned_url(&document_key).await?;
         Ok(LocationResponseData::PresignedUrl(signed_url))
     }
 
@@ -635,6 +642,17 @@ impl<
                 .await
                 .map_err(Into::into)?
         };
+
+        if !self.cloudfront_config.signing_mode.should_sign_urls() {
+            let mut presigned_urls = Vec::with_capacity(shas.len());
+            for sha in shas {
+                presigned_urls.push(PresignedUrl {
+                    presigned_url: self.make_presigned_url(&sha).await?,
+                    sha,
+                });
+            }
+            return Ok(LocationResponseData::PresignedUrls(presigned_urls));
+        }
 
         let options = self.get_signed_options();
         let distribution_url = &self.cloudfront_config.distribution_url;

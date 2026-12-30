@@ -281,6 +281,11 @@ async fn connection_providers(
             }
         },
         async {
+            if let Some(allowed) =
+                email_types::service::link::imap_address_allowed(user.email_str())
+            {
+                return allowed;
+            }
             match flags {
                 Some(flags) => flags
                     .load(user)

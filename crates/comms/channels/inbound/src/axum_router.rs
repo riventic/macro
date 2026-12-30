@@ -710,25 +710,29 @@ pub async fn leave_channel_handler<
     Ok(StatusCode::OK)
 }
 
-async fn require_document_edit_access<Svc: EntityAccessService>(
+/// Requires edit access to a mention's source and returns the id the source
+/// has now: a merged CRM record's old id names the record it was merged into.
+async fn require_source_edit_access<Svc: EntityAccessService>(
     access_service: &Svc,
     actor: &MacroUserIdStr<'static>,
     source_entity_type: &str,
     source_entity_id: &str,
-) -> Result<(), ChannelsHandlerErr> {
-    if source_entity_type != "document" {
-        return Err(ChannelsHandlerErr::BadRequest("invalid source entity type"));
-    }
-    access_service
-        .check_access(
-            Some(actor),
-            source_entity_id,
-            EntityType::Document,
-            AccessLevel::Edit,
-        )
+) -> Result<String, ChannelsHandlerErr> {
+    let entity_type = match source_entity_type {
+        "document" => EntityType::Document,
+        "crm_company" => EntityType::CrmCompany,
+        "crm_contact" => EntityType::CrmContact,
+        _ => return Err(ChannelsHandlerErr::BadRequest("invalid source entity type")),
+    };
+    let entity_id = access_service
+        .current_entity_id(source_entity_id, entity_type)
         .await
-        .map(|_| ())
-        .map_err(map_access_error)
+        .map_err(map_access_error)?;
+    access_service
+        .check_access(Some(actor), &entity_id, entity_type, AccessLevel::Edit)
+        .await
+        .map_err(map_access_error)?;
+    Ok(entity_id)
 }
 
 fn map_access_error(err: AccessError) -> ChannelsHandlerErr {
@@ -770,7 +774,7 @@ pub async fn create_mention_handler<
     Json(req): Json<CreateEntityMentionRequest>,
 ) -> Result<(StatusCode, Json<CreateEntityMentionResponse>), ChannelsHandlerErr> {
     let macro_user = &macro_user.authorization.user;
-    require_document_edit_access(
+    let source_entity_id = require_source_edit_access(
         state.access_service.as_ref(),
         &macro_user.macro_user_id,
         &req.source_entity_type,
@@ -783,7 +787,7 @@ pub async fn create_mention_handler<
         .create_entity_mention(CreateEntityMentionOptions {
             id: req.id,
             source_entity_type: req.source_entity_type,
-            source_entity_id: req.source_entity_id,
+            source_entity_id,
             entity_type: req.entity_type,
             entity_id: req.entity_id,
             user_id: Some(macro_user.user_context.user_id.clone()),
@@ -838,7 +842,7 @@ pub async fn delete_mention_handler<
         .await?
         .ok_or(ChannelsHandlerErr::NotFound("entity mention not found"))?;
 
-    require_document_edit_access(
+    require_source_edit_access(
         state.access_service.as_ref(),
         &macro_user.macro_user_id,
         &mention.source_entity_type,

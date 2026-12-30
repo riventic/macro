@@ -92,6 +92,22 @@ impl S3Client {
         .await
     }
 
+    /// Browser-facing presigned GET for an object in the document storage bucket.
+    /// Local mode serves document content with it in place of a CloudFront URL.
+    pub async fn get_document_storage_presigned_url(
+        &self,
+        key: &str,
+        expiry_seconds: u64,
+    ) -> anyhow::Result<String> {
+        documents_outbound::s3_upload_url::presign_document_get(
+            &self.inner,
+            &self.document_storage_bucket,
+            key,
+            expiry_seconds,
+        )
+        .await
+    }
+
     pub async fn get_snapshot_presigned_url(&self, key: &str) -> anyhow::Result<String> {
         internal_presigned_helpers::get_presigned_url(
             &self.inner,

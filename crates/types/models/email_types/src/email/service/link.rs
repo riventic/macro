@@ -52,6 +52,31 @@ impl Link {
     }
 }
 
+/// Whether `address` may connect over IMAP under `IMAP_ALLOWED_DOMAINS`, a
+/// comma-separated list of email domains read once. When set, the list
+/// replaces the `enable-imap-connections` rollout: `Some(true)` for an address
+/// at a listed domain, else `Some(false)`. `None` when unset or blank, which
+/// leaves the decision to the rollout flag.
+pub fn imap_address_allowed(address: &str) -> Option<bool> {
+    static DOMAINS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        std::env::var("IMAP_ALLOWED_DOMAINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|domain| !domain.is_empty())
+            .map(str::to_owned)
+            .collect()
+    });
+    if DOMAINS.is_empty() {
+        return None;
+    }
+    Some(address.rsplit_once('@').is_some_and(|(_, domain)| {
+        DOMAINS
+            .iter()
+            .any(|allowed| domain.eq_ignore_ascii_case(allowed))
+    }))
+}
+
 #[derive(Debug, Clone, Copy, ToSchema, Serialize, Deserialize, PartialEq, Eq)]
 pub enum UserProvider {
     Gmail,

@@ -3,9 +3,7 @@
 use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault, objects::JObject, sys::jboolean};
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_macro_workspace_mobile_MainActivity_initializeCertificateVerifier<
-    'caller,
->(
+extern "system" fn Java_ai_riventic_macroapp_MainActivity_initializeCertificateVerifier<'caller>(
     mut env: EnvUnowned<'caller>,
     _activity: JObject<'caller>,
     context: JObject<'caller>,

@@ -122,12 +122,31 @@ const CALL_NAME_MAX_CHARS: usize = 80;
 #[derive(Clone)]
 pub struct AiCallSummarizer {
     recorder: std::sync::Arc<dyn ai_usage_core::UsageRecorder>,
+    /// Routing id of the model for the summary, the call name and the speakers.
+    model: String,
 }
 
 impl AiCallSummarizer {
-    /// Create a new [`AiCallSummarizer`] that records usage via `recorder`.
+    /// Create a new [`AiCallSummarizer`] on [`SUMMARIZATION_MODEL`] that records usage via `recorder`.
     pub fn new(recorder: std::sync::Arc<dyn ai_usage_core::UsageRecorder>) -> Self {
-        Self { recorder }
+        Self {
+            recorder,
+            model: SUMMARIZATION_MODEL.to_string(),
+        }
+    }
+
+    /// Create a new [`AiCallSummarizer`] on `model`, a routing id such as `melious/<id>`.
+    /// Fails when `model` routes to no registered provider: a completion on such an id
+    /// falls back to the default model without an error.
+    pub fn with_model(
+        recorder: std::sync::Arc<dyn ai_usage_core::UsageRecorder>,
+        model: String,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            agent_loop::is_routable(&model)?,
+            "call summary model {model} routes to no registered provider"
+        );
+        Ok(Self { recorder, model })
     }
 }
 
@@ -143,7 +162,7 @@ impl CallSummarizer for AiCallSummarizer {
         let user_message = format_transcript_prompt(call_id, &transcript);
 
         let raw = agent_loop::complete(
-            SUMMARIZATION_MODEL,
+            &self.model,
             SUMMARIZATION_SYSTEM_PROMPT,
             &user_message,
             self.recorder.as_ref(),
@@ -181,7 +200,7 @@ impl CallSummarizer for AiCallSummarizer {
         let user_message = format!("Summary:\n\n{summary_for_prompt}");
 
         let raw = agent_loop::complete(
-            SUMMARIZATION_MODEL,
+            &self.model,
             CALL_NAME_SYSTEM_PROMPT,
             &user_message,
             self.recorder.as_ref(),
@@ -217,7 +236,7 @@ impl CallSummarizer for AiCallSummarizer {
         let user_message = format_custom_speakers_prompt(&transcript, &candidate_speakers);
 
         let raw = agent_loop::complete(
-            SUMMARIZATION_MODEL,
+            &self.model,
             CUSTOM_SPEAKER_SYSTEM_PROMPT,
             &user_message,
             self.recorder.as_ref(),

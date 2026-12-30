@@ -44,6 +44,7 @@ fn truncate_for_embedding(text: &str) -> Cow<'_, str> {
 /// An [`EmbeddingModel`] that calls OpenAI's embeddings API.
 pub struct TextEmbedding3Small {
     client: Client<OpenAIConfig>,
+    model: String,
 }
 
 impl TextEmbedding3Small {
@@ -52,16 +53,33 @@ impl TextEmbedding3Small {
     /// The key is used directly — nothing is read from the environment.
     pub fn new(api_key: impl Into<String>) -> Self {
         let config = OpenAIConfig::new().with_api_key(api_key);
-        Self {
-            client: Client::with_config(config),
-        }
+        Self::with_client(Client::with_config(config))
     }
 
     /// Creates an embedder from a pre-configured OpenAI client.
     ///
     /// Use this to customize the API base, organization, HTTP client, etc.
     pub fn with_client(client: Client<OpenAIConfig>) -> Self {
-        Self { client }
+        Self {
+            client,
+            model: EMBEDDING_MODEL.to_owned(),
+        }
+    }
+
+    /// Creates an embedder for an OpenAI-compatible API at `api_base`, using
+    /// `model`. The model must return [`DIMS`] dimensions when asked for them.
+    pub fn openai_compatible(
+        api_key: impl Into<String>,
+        api_base: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
+        let config = OpenAIConfig::new()
+            .with_api_key(api_key)
+            .with_api_base(api_base);
+        Self {
+            client: Client::with_config(config),
+            model: model.into(),
+        }
     }
 }
 
@@ -87,7 +105,7 @@ impl EmbeddingModel<DIMS> for TextEmbedding3Small {
         }
 
         let request = CreateEmbeddingRequestArgs::default()
-            .model(EMBEDDING_MODEL)
+            .model(&self.model)
             .input(EmbeddingInput::StringArray(
                 fields.iter().map(|(_, text)| text.clone()).collect(),
             ))

@@ -283,8 +283,8 @@ impl EventAccess for MentionTopicEvent {
                 });
             }
         };
-        // The API only records mentions from documents, but the source kind
-        // travels as a string; any kind that is not an entity type is a
+        // The API records mentions from documents and CRM records, but the
+        // source kind travels as a string; any kind that is not an entity type is a
         // contract violation.
         let source_type = EntityType::from_str(&metadata.source.kind).map_err(|_| {
             AccessError::InvalidEntityId {

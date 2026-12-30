@@ -1,6 +1,14 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  workspaceLogin: {
+    signIn: 'Weiter mit Riventic',
+    vpn: 'Verbinde dich vor der Anmeldung mit NetBird.',
+    source: 'Quellcode und Lizenz',
+  },
+  calls: {
+    detailSummaryUnavailable: 'Keine KI-Zusammenfassung verfügbar.',
+  },
   channelLabels: {
     newChannel: 'Neuer Kanal',
     newLabel: 'Neues Label',

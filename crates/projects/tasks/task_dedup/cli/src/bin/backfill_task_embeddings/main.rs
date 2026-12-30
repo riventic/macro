@@ -13,10 +13,9 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use clap::Parser as _;
-use embedding::embedding_provider::openai::TextEmbedding3Small;
 use lexical_client::LexicalClient;
 use macro_env::Environment;
-use task_dedup_outbound::postgres::PgTaskVectorDb;
+use task_dedup_outbound::{TaskDedupProvider, postgres::PgTaskVectorDb};
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::core::{Report, backfill, clear};
@@ -98,13 +97,18 @@ async fn run(cli: Cli) -> anyhow::Result<Outcome> {
             .context("could not clear task embeddings")?,
         Mode::DryRun | Mode::Execute => {
             let embedder = if mode == Mode::Execute {
+                let provider = TaskDedupProvider::from_env()?;
+                let openai_key = match provider {
+                    TaskDedupProvider::OpenAi => embedding_key(environment, &target).await?,
+                    TaskDedupProvider::Melious => String::new(),
+                };
                 Some(Embedder {
                     pg: pool.clone(),
                     lexical: LexicalClient::new_without_redirects(
                         target.lexical_key().await?,
-                        target.lexical_url().to_string(),
+                        target.lexical_url()?.to_string(),
                     ),
-                    embedder: TextEmbedding3Small::new(embedding_key(environment, &target).await?),
+                    embedder: provider.embedder(&openai_key)?,
                     vector_db: PgTaskVectorDb::new(pool.clone()),
                 })
             } else {

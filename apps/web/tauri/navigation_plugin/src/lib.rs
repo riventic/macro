@@ -1,4 +1,4 @@
-use crate::scheme::MacroScheme;
+use crate::scheme::{APP_SCHEME, MacroScheme};
 use logger::Logger;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::HashMap, path::PathBuf, sync::Arc};
@@ -128,7 +128,7 @@ impl MacroNavigationPlugin {
     }
 
     fn as_app_link(&self, url: &Url) -> Option<MacroScheme> {
-        if url.scheme() == "macro" {
+        if url.scheme() == APP_SCHEME {
             return MacroScheme::new(url.clone()).ok();
         }
         if !is_app_link(self.app_link_hosts, url) {
@@ -262,7 +262,7 @@ impl MacroNavigationPlugin {
 }
 
 /// Whether `url` is an `http(s)://<host>/app...` link for one of `hosts`,
-/// ignoring a `www.` prefix and host case.
+/// requiring the exact HTTPS origin on mobile. Desktop also accepts `www.`.
 pub fn is_app_link(hosts: &[&str], url: &Url) -> bool {
     if !matches!(url.scheme(), "http" | "https") {
         return false;
@@ -270,7 +270,18 @@ pub fn is_app_link(hosts: &[&str], url: &Url) -> bool {
     let Some(domain) = url.domain() else {
         return false;
     };
-    let domain = domain.strip_prefix("www.").unwrap_or(domain);
+    let domain = if scheme::MOBILE {
+        if url.scheme() != "https"
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return false;
+        }
+        domain
+    } else {
+        domain.strip_prefix("www.").unwrap_or(domain)
+    };
     let path = url.path();
     hosts.iter().any(|host| domain.eq_ignore_ascii_case(host))
         && (path == "/app" || path.starts_with("/app/"))

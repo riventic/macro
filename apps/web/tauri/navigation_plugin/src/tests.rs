@@ -498,3 +498,15 @@ fn transform_external_url_preserves_other_query_params() {
         Some((Cow::Borrowed("is_mobile"), Cow::Borrowed("true")))
     );
 }
+
+#[test]
+fn app_scheme_round_trips_only_for_the_current_platform() {
+    let source = Url::parse("https://cloud.example/app/mail?q=1").unwrap();
+    let route = MacroScheme::from_url(&source).unwrap();
+    assert_eq!(route.scheme(), APP_SCHEME);
+    assert!(MacroScheme::new(route.0).is_ok());
+    for scheme in ["macro", "riventic-macro"] {
+        let url = Url::parse(&format!("{scheme}:///mail")).unwrap();
+        assert_eq!(MacroScheme::new(url).is_ok(), scheme == APP_SCHEME);
+    }
+}

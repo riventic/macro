@@ -89,6 +89,14 @@ impl SesClient {
 }
 
 impl SesClient {
+    /// SES delivery supports native reply-to, alternative text and tracking.
+    pub fn ses_transport(&self) -> Option<&ses::Client> {
+        match &self.transport {
+            Transport::Ses(client) => Some(client),
+            Transport::Smtp { .. } => None,
+        }
+    }
+
     /// Route a fully-rendered HTML email through the active transport.
     async fn deliver(
         &self,

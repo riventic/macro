@@ -4,12 +4,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("rust")
-    id("com.google.gms.google-services") apply false
 }
 
-// Debug auth/navigation work can run before a Firebase project is provisioned.
-// Release artifacts must be built with the real application configuration.
-val firebaseConfigured = file("google-services.json").isFile
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 // Defer signing failures until release work is requested so debug builds remain usable.
 val releaseSigningProperties = runCatching {
@@ -30,13 +26,7 @@ val releaseSigningProperties = runCatching {
     properties
 }
 
-if (firebaseConfigured) {
-    apply(plugin = "com.google.gms.google-services")
-}
 gradle.taskGraph.whenReady {
-    if (!firebaseConfigured && allTasks.any { it.name.contains("Release") }) {
-        throw GradleException("Release builds require app/google-services.json for com.macro.workspace.mobile; see docs/development/android.md")
-    }
     if (allTasks.any { it.name.contains("Release") }) {
         releaseSigningProperties.getOrThrow()
     }
@@ -56,9 +46,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_1_8
     }
     compileSdk = 36
-    namespace = "com.macro.workspace.mobile"
+    namespace = "ai.riventic.macroapp"
     defaultConfig {
-        applicationId = "com.macro.workspace.mobile"
+        applicationId = "ai.riventic.macroapp"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

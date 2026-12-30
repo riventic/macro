@@ -6,7 +6,7 @@ import {
 import { aiChatTheme } from '@core/component/LexicalMarkdown/theme';
 import SparkleIcon from '@icon/system/regular/sparkle.svg';
 import type { CallRecord } from '@service-call/client';
-import { Spinner, Tooltip } from '@ui';
+import { Tooltip } from '@ui';
 import { createMemo, Show } from 'solid-js';
 
 export function CallRecordingSummarySection(props: {
@@ -20,12 +20,11 @@ export function CallRecordingSummarySection(props: {
     return trimmed.length > 0 ? trimmed : null;
   });
 
-  const isPending = createMemo(
+  const shouldShow = createMemo(
     () =>
-      !summary() && !props.record.isActive && props.record.transcript.length > 0
+      summary() ||
+      (!props.record.isActive && props.record.transcript.length > 0)
   );
-
-  const shouldShow = createMemo(() => summary() || isPending());
 
   return (
     <Show when={shouldShow()}>
@@ -47,9 +46,8 @@ export function CallRecordingSummarySection(props: {
           when={summary()}
           fallback={
             <div class="flex items-center gap-2">
-              <Spinner />
               <span class="text-sm text-ink-subtle">
-                {t('calls.detailGeneratingSummary')}
+                {t('calls.detailSummaryUnavailable')}
               </span>
             </div>
           }

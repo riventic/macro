@@ -84,6 +84,8 @@ pub enum ImapConnectionError {
     Disabled,
     #[error("Verify this email address in Macro before connecting its mailbox")]
     AddressUnverified,
+    #[error("Only addresses at this organization's domains can be connected")]
+    DomainNotAllowed,
     #[error("This address is already connected through a different provider")]
     ProviderConflict,
     #[error("The inbox changed while connecting; retry")]
@@ -228,17 +230,29 @@ impl<R: ImapConnectionRepository, G: ImapConnectionGateway, F: ImapConnectionEnr
             None => ImapConnectionOffer::Imap,
         })
     }
+    async fn check_connection(
+        &self,
+        actor: &MacroUserIdStr<'_>,
+        address: &EmailStr<'_>,
+    ) -> Result<(), ImapConnectionError> {
+        if !self.enrollment.enabled(actor).await {
+            return Err(ImapConnectionError::Disabled);
+        }
+        if is_private_relay(&address.0) {
+            return Err(ImapConnectionError::AddressUnverified);
+        }
+        if email_types::service::link::imap_address_allowed(address.0.as_ref()) == Some(false) {
+            return Err(ImapConnectionError::DomainNotAllowed);
+        }
+        Ok(())
+    }
+
     pub async fn discover(
         &self,
         actor: &MacroUserIdStr<'_>,
         input: &ImapDiscoverRequest,
     ) -> Result<Discovery, ImapConnectionError> {
-        if !self.enrollment.enabled(actor).await {
-            return Err(ImapConnectionError::Disabled);
-        }
-        if is_private_relay(&input.email_address.0) {
-            return Err(ImapConnectionError::AddressUnverified);
-        }
+        self.check_connection(actor, &input.email_address).await?;
         self.gateway.discover(actor, &input.email_address.0).await
     }
     #[tracing::instrument(skip_all, fields(connection.request_id = %input.request_id), err)]
@@ -248,12 +262,7 @@ impl<R: ImapConnectionRepository, G: ImapConnectionGateway, F: ImapConnectionEnr
         credential_owner: &str,
         input: ImapConnectRequest,
     ) -> Result<Uuid, ImapConnectionError> {
-        if !self.enrollment.enabled(&actor).await {
-            return Err(ImapConnectionError::Disabled);
-        }
-        if is_private_relay(&input.email_address.0) {
-            return Err(ImapConnectionError::AddressUnverified);
-        }
+        self.check_connection(&actor, &input.email_address).await?;
         let attempt = match self.repository.attempt(&actor, input.request_id).await? {
             Some(attempt) => {
                 if input

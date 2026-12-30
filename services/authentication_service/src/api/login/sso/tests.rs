@@ -300,3 +300,28 @@ fn it_reads_meta_click_ids() {
     assert_eq!(query.fbp.as_deref(), Some("fb.1.2.3"));
     assert_eq!(query.fbc.as_deref(), Some("fb.1.4.Ab"));
 }
+
+#[test]
+fn riventic_mobile_redirects_require_local_mode_and_a_known_target() {
+    let origin = Url::parse("https://workspace.example").unwrap();
+    for (value, allowed) in [
+        ("riventic-macro://login", true),
+        (
+            "riventic-macro://android-auth/9288ae9a-3b55-461a-acc5-690361becc1e",
+            true,
+        ),
+        ("riventic-macro://android-auth/not-a-uuid", false),
+        ("riventic-macro://login/path", false),
+        ("riventic-macro://login?token=other", false),
+        ("riventic-macro://user@login", false),
+        ("riventic-macro://login.example", false),
+    ] {
+        let url = Url::parse(value).unwrap();
+        assert_eq!(
+            is_allowed_original_url_with_local_origin(&url, Some(&origin)),
+            allowed,
+            "{value}"
+        );
+        assert!(!is_allowed_original_url_with_local_origin(&url, None));
+    }
+}

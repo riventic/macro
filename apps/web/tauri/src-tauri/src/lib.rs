@@ -10,7 +10,7 @@ use macro_bundle_updater_plugin::inbound::plugin::retry_waiting_for_wifi;
 #[cfg(all(mobile, feature = "auto_apply_update"))]
 use macro_bundle_updater_plugin::inbound::plugin::{allow_update_reload_retry, start_update_check};
 use macro_bundle_updater_plugin::outbound::fs::FileSystem;
-use navigation_plugin::scheme::MacroScheme;
+use navigation_plugin::scheme::{APP_SCHEME, MacroScheme};
 use navigation_plugin::{MacroNavigationPlugin, NavigatePayload};
 use reqwest::cookie::CookieStore;
 use reqwest::header::{COOKIE, ORIGIN};
@@ -27,7 +27,6 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 mod android_tls;
 mod tauri_protocol;
 
-pub(crate) const APP_SCHEME: &str = "macro";
 use tauri_plugin_deep_link::DeepLinkExt;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -77,6 +76,9 @@ impl AppEnvironment {
     }
 
     fn auth_service_url(self) -> &'static str {
+        #[cfg(mobile)]
+        return concat!(env!("RIVENTIC_ORIGIN"), "/auth/");
+        #[cfg(desktop)]
         match self {
             Self::Development => "https://dev-gateway.macro.com/auth/",
             Self::Production => "https://gateway.macro.com/auth/",
@@ -90,6 +92,9 @@ impl AppEnvironment {
     }
 
     fn web_origin(self) -> &'static str {
+        #[cfg(mobile)]
+        return env!("RIVENTIC_ORIGIN");
+        #[cfg(desktop)]
         match self {
             Self::Development => "https://dev.macro.com",
             Self::Production => "https://macro.com",
@@ -153,6 +158,9 @@ static ALLOWED_DOMAINS: &[&str] = &[
 /// these are routed through the SPA router instead of loading the remote
 /// site in the webview. Keep in parity with the deep-link hosts in
 /// tauri.conf.json.
+#[cfg(mobile)]
+static APP_LINK_HOSTS: &[&str] = &[env!("RIVENTIC_HOST")];
+#[cfg(desktop)]
 static APP_LINK_HOSTS: &[&str] = &["macro.com", "dev.macro.com", "staging.macro.com"];
 
 /// The navigation policy of every webview the app opens.
@@ -219,10 +227,7 @@ pub fn run_with(builder: tauri::Builder<AppRuntime>, configure_window: Configure
         .with(fmt_layer);
 
     #[cfg(target_os = "ios")]
-    let registry = registry.with(tracing_oslog::OsLogger::new(
-        "com.macro.app.prod",
-        "default",
-    ));
+    let registry = registry.with(tracing_oslog::OsLogger::new("ai.riventic.macro", "default"));
 
     registry.init();
 
@@ -397,7 +402,7 @@ pub fn run_with(builder: tauri::Builder<AppRuntime>, configure_window: Configure
             // Builds without this feature (just ios-dev, ios-build-no-update)
             // must never check for or apply OTA bundles on their own; manual
             // checks from settings still work.
-            .with_auto_update(cfg!(feature = "auto_apply_update") && !recording),
+            .with_auto_update(cfg!(all(desktop, feature = "auto_apply_update")) && !recording),
         );
 
     #[cfg(target_os = "ios")]
@@ -763,16 +768,20 @@ fn merge_header_callback<R: Runtime>(url: String, headers: &mut HeaderMap, handl
     // These services (including the macroverse.workers.dev sync service) validate
     // Origin for auth, so set it to our web origin unconditionally — independent of
     // whether cookie state is available.
-    match parsed_url.host_str() {
-        Some("services.macro.com")
-        | Some("services-dev.macro.com")
-        | Some("macroverse.workers.dev") => {
-            headers.insert(
-                ORIGIN,
-                HeaderValue::from_static(AppEnvironment::current().web_origin()),
-            );
-        }
-        _ => {}
+    #[cfg(mobile)]
+    let set_origin = parsed_url.scheme() == "wss"
+        && parsed_url.port().is_none()
+        && parsed_url.host_str() == Some(env!("RIVENTIC_HOST"));
+    #[cfg(desktop)]
+    let set_origin = matches!(
+        parsed_url.host_str(),
+        Some("services.macro.com" | "services-dev.macro.com" | "macroverse.workers.dev")
+    );
+    if set_origin {
+        headers.insert(
+            ORIGIN,
+            HeaderValue::from_static(AppEnvironment::current().web_origin()),
+        );
     }
 
     // Cookie forwarding requires the HTTP plugin's cookie jar.

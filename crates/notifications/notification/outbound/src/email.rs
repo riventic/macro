@@ -143,6 +143,20 @@ impl EmailServiceOps for aws_sdk_sesv2::Client {
     }
 }
 
+pub use ses_client::SesClient as EmailTransport;
+
+impl EmailServiceOps for EmailTransport {
+    async fn send_email(&self, email: &OutgoingEmail<'_>) -> Result<(), Report> {
+        if let Some(client) = self.ses_transport() {
+            return EmailServiceOps::send_email(client, email).await;
+        }
+        // The local SMTP transport supports only the HTML body.
+        self.send_email(&email.from, email.to, email.subject, email.html_body)
+            .await
+            .map_err(|error| rootcause::report!("SMTP send failed: {error:#}"))
+    }
+}
+
 /// Puts an untrusted sender name on one line without the characters a quoted display name
 /// cannot carry, and caps it. Returns `None` when nothing printable is left.
 fn sanitize_from_name(raw: &str) -> Option<String> {
