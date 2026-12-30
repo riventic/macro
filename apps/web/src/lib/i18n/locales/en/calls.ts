@@ -206,6 +206,7 @@ export default {
   detailCallAgain: 'Call again',
   detailJoinCall: 'Join call',
   detailAttribution: 'Written by Macro after the call',
+  detailSummaryUnavailable: 'No AI summary is available.',
   detailGeneratingSummary: 'Generating summary…',
   detailLoadingChat: 'Loading chat…',
   detailEmptyChat: 'No messages were sent during this call.',

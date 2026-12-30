@@ -1,6 +1,9 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  calls: {
+    detailSummaryUnavailable: 'Keine KI-Zusammenfassung verfügbar.',
+  },
   channelLabels: {
     newChannel: 'Neuer Kanal',
     newLabel: 'Neues Label',
