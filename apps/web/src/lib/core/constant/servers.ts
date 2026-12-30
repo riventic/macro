@@ -85,10 +85,12 @@ const serverHostRemote = Object.fromEntries(
 // exists in both windows and workers.)
 const rawLocalBackendOrigin: string | undefined = import.meta.env
   .VITE_LOCAL_BACKEND_ORIGIN;
+const cloudOrigin = import.meta.env.VITE_RIVENTIC_ORIGIN;
 const proxyOrigin: string | undefined =
-  rawLocalBackendOrigin === 'same-origin'
+  cloudOrigin ??
+  (rawLocalBackendOrigin === 'same-origin'
     ? globalThis.location?.origin
-    : resolveProxyOrigin(rawLocalBackendOrigin);
+    : resolveProxyOrigin(rawLocalBackendOrigin));
 const wsProxyOrigin = proxyOrigin?.replace(/^http/, 'ws');
 
 // Follow the page's hostname (keeping the proxy's port) so the app works from
@@ -109,8 +111,13 @@ function resolveProxyOrigin(configured: string | undefined) {
 
 // Unit tests (MODE `test`) choose local servers the same way, so a test can
 // stub VITE_LOCAL_SERVERS (e.g. to read flags from a fake flagPig).
-export const SERVER_HOSTS: Servers =
-  import.meta.env.MODE === 'development' || import.meta.env.MODE === 'test'
+export const SERVER_HOSTS: Servers = cloudOrigin
+  ? {
+      ...proxyServers()!,
+      'pdf-service': `${cloudOrigin}/pdf`,
+      'auth-logout': `${cloudOrigin}/app/`,
+    }
+  : import.meta.env.MODE === 'development' || import.meta.env.MODE === 'test'
     ? selectLocalServers()
     : serverHostRemote;
 
@@ -214,6 +221,9 @@ function selectSyncServiceHost():
   | typeof syncServiceHostRemote
   | typeof syncServiceHostLocal
   | { worker: string; ws: string } {
+  if (cloudOrigin && wsProxyOrigin) {
+    return { worker: `${cloudOrigin}/sync`, ws: `${wsProxyOrigin}/sync` };
+  }
   const overrideHost: string | undefined = import.meta.env
     .VITE_SYNC_SERVICE_HOST;
   if (overrideHost) {

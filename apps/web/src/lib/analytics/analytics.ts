@@ -256,7 +256,8 @@ const tryInitialize = (callback: VoidFunction) => {
 const createAnalytics = () => {
   const posthog = new PostHog();
 
-  const disabled = import.meta.env.DEV === true;
+  const disabled =
+    import.meta.env.DEV === true || !!import.meta.env.VITE_RIVENTIC_ORIGIN;
   // Meta can submit events through hidden frames. Native navigation handlers
   // can mistake those loads for external links and open the system browser.
   // The production pixel stays off dev, preview, and staging hosts even when

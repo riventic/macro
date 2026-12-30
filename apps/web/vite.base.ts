@@ -785,7 +785,8 @@ export const createAppViteConfig = (): UserConfigFn => {
         },
       },
       plugins: [
-        sameOriginLocalBundle && stripSameOriginPreconnect(),
+        (sameOriginLocalBundle || !!process.env.VITE_RIVENTIC_ORIGIN) &&
+          stripSameOriginPreconnect(),
         devHttps(),
         devCompression(),
         devExternalSourcemaps(),

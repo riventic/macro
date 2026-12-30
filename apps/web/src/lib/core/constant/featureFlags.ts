@@ -510,10 +510,12 @@ export const USE_MACRO_PR_SUMMARY_BLOCK = defineFlag({
   default: true,
 }).enabled;
 
-export const ENABLE_CALLKIT = defineFlag({
-  env: 'ENABLE_CALLKIT',
-  default: true,
-}).enabled;
+export const ENABLE_CALLKIT =
+  !import.meta.env.VITE_RIVENTIC_ORIGIN &&
+  defineFlag({
+    env: 'ENABLE_CALLKIT',
+    default: true,
+  }).enabled;
 
 export const ENABLE_MARKDOWN_SIDE_PANEL = defineFlag({
   env: 'ENABLE_MARKDOWN_SIDE_PANEL',

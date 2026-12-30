@@ -19,6 +19,8 @@ function cleanHostname(hostname: string): string {
 }
 
 export function isValidMacroAppHostname(hostname: string): boolean {
+  const origin = import.meta.env.VITE_RIVENTIC_ORIGIN;
+  if (origin) return hostname.toLowerCase() === new URL(origin).hostname;
   const current = cleanHostname(window.location.hostname);
   const target = cleanHostname(hostname);
   if (current === target) {

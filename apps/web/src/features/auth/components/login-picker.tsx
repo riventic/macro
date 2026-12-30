@@ -13,6 +13,17 @@ export function LoginPicker(props: {
   onApple: () => void;
   onEmail: () => void;
 }) {
+  if (import.meta.env.VITE_RIVENTIC_ORIGIN) {
+    // The deployment routes the standard OAuth login through Keycloak.
+    return (
+      <div class="flex flex-col gap-3">
+        <AuthButton autofocus onClick={props.onGoogle}>
+          Continue with Riventic
+        </AuthButton>
+        <p>Connect to NetBird before signing in.</p>
+      </div>
+    );
+  }
   return (
     <div class="flex flex-col gap-3">
       <AuthButton autofocus onClick={props.onGoogle}>

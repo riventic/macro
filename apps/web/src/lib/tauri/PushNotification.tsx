@@ -405,7 +405,10 @@ export function MaybePushNotificationRegistration(props: {
 }) {
   const { os } = useExpectTauri();
 
-  if (os !== 'ios' && os !== 'android') {
+  if (
+    import.meta.env.VITE_RIVENTIC_ORIGIN ||
+    (os !== 'ios' && os !== 'android')
+  ) {
     return (
       <PushNotificationContext.Provider value={'not-supported'}>
         <PlatformNotificationProvider

@@ -171,3 +171,18 @@ describe('native browser authentication', () => {
     ).resolves.toEqual({ success: true });
   });
 });
+
+it('uses a distinct callback scheme for the Riventic build', () => {
+  vi.stubEnv('VITE_RIVENTIC_ORIGIN', 'https://cloud.example');
+  try {
+    expect(createNativeAuthSession('login').callbackUrl).toMatch(
+      /^riventic-macro:\/\/android-auth\/[\da-f-]{36}$/
+    );
+    mocks.platform.mockReturnValue('ios');
+    expect(createNativeAuthSession('login').callbackUrl).toBe(
+      'riventic-macro://login'
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

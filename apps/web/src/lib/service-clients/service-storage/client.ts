@@ -251,9 +251,10 @@ const dssHost = SERVER_HOSTS['document-storage-service'];
 const CRM_RECORD_PATHS = { company: 'companies', contact: 'contacts' } as const;
 const syncServiceWorkerHost = SYNC_SERVICE_HOSTS.worker;
 const syncOrigin =
-  import.meta.env.MODE === 'development'
+  import.meta.env.VITE_RIVENTIC_ORIGIN ??
+  (import.meta.env.MODE === 'development'
     ? 'https://dev.macro.com'
-    : 'https://macro.com';
+    : 'https://macro.com');
 
 export function dssFetch(
   url: string,

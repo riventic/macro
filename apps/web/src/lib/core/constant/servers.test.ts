@@ -123,3 +123,20 @@ it.each([
     expect(usesLocalStackProxy()).toBe(expected);
   }
 );
+
+it('routes all mobile release services through the workspace', async () => {
+  vi.stubEnv('MODE', 'production');
+  vi.stubEnv('VITE_RIVENTIC_ORIGIN', 'https://cloud.example');
+  vi.resetModules();
+  const { SERVER_HOSTS, SYNC_SERVICE_HOSTS, SYNC_PERMISSION_TOKEN_DSS_HOST } =
+    await import('./servers');
+  for (const url of Object.values(SERVER_HOSTS)) {
+    expect(new URL(url).hostname).toBe('cloud.example');
+  }
+  expect(SERVER_HOSTS['auth-service']).toBe('https://cloud.example/auth');
+  expect(SERVER_HOSTS['websocket-service']).toBe(
+    'wss://cloud.example/websocket'
+  );
+  expect(SYNC_SERVICE_HOSTS.ws).toBe('wss://cloud.example/sync');
+  expect(SYNC_PERMISSION_TOKEN_DSS_HOST).toBe('https://cloud.example/dss');
+});
