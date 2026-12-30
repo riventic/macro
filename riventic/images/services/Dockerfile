@@ -14,7 +14,6 @@ FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20b
 
 ARG MACRO_VERSION
 ARG MACRO_REVISION
-# Commit of this repo: its patches/services/ is applied on top of MACRO_REVISION.
 LABEL org.opencontainers.image.title="Macro services (unofficial)" \
       org.opencontainers.image.description="Macro Rust service binaries, built from riventic/macro ${MACRO_VERSION}" \
       org.opencontainers.image.source="https://github.com/riventic/macro" \

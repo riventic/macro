@@ -13,7 +13,7 @@ configs:
 settingGroups:
   app:
     base:
-      PRODUCT_NAME: macro
+      PRODUCT_NAME: Riventic Macro
       PRODUCT_BUNDLE_IDENTIFIER: ai.riventic.macroapp
       DEVELOPMENT_TEAM: $(APPLE_DEVELOPMENT_TEAM)
       CODE_SIGN_STYLE: Automatic

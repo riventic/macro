@@ -470,7 +470,6 @@ jobs:
             org.opencontainers.image.version=${{ env.TAG }}
             org.opencontainers.image.revision=${{ env.SHA }}
             org.opencontainers.image.licenses=AGPL-3.0-only
-            ai.riventic.macro-images.revision=${{ github.sha }}
 
   # ------------------------------------------------------------- transcriber
   transcriber-image:
@@ -522,7 +521,6 @@ jobs:
             org.opencontainers.image.version=${{ env.TAG }}
             org.opencontainers.image.revision=${{ env.SHA }}
             org.opencontainers.image.licenses=AGPL-3.0-only
-            ai.riventic.macro-images.revision=${{ github.sha }}
 
   # --------------------------------------------------------------------- web
   web-build:
