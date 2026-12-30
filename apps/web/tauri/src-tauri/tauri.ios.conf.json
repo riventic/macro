@@ -6,7 +6,7 @@
       "bundleVersion": "206"
     }
   },
-  "identifier": "ai.riventic.macroapp",
+  "identifier": "ai.riventic.macro",
   "plugins": {
     "deep-link": {
       "mobile": [

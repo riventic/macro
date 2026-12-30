@@ -231,7 +231,7 @@ pub fn run_with(builder: tauri::Builder<AppRuntime>, configure_window: Configure
         .with(fmt_layer);
 
     #[cfg(target_os = "ios")]
-    let registry = registry.with(tracing_oslog::OsLogger::new("ai.riventic.macroapp", "default"));
+    let registry = registry.with(tracing_oslog::OsLogger::new("ai.riventic.macro", "default"));
 
     registry.init();
 
