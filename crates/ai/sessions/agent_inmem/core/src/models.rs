@@ -1,5 +1,7 @@
 //! Models the in-memory Macro agent advertises over ACP.
 
+use std::sync::OnceLock;
+
 use agent_loop::{GEMINI_4_CARBON, GEMINI_4_NEON};
 use ai_chat_core::models::CHAT_MODELS;
 
@@ -46,6 +48,76 @@ const GEMINI_4_MODELS: &[(&str, &str)] = &[
     (GEMINI_4_CARBON, "Gemini 4 Carbon"),
 ];
 
+/// A model the deployment's Melious key serves, discovered at container start.
+struct MeliousModel {
+    /// Routing id, `melious/<wire id>`.
+    id: &'static str,
+    context_window: u64,
+    supports_images: bool,
+}
+
+/// The Melious models in `MELIOUS_MODELS`: one model per line,
+/// `<wire id> <context window> <supports images: 0|1>`. The deployment writes
+/// it from `GET /v1/models?include_meta=true` before the service starts. A
+/// line that does not parse is dropped and logged, never guessed.
+fn melious_models() -> &'static [MeliousModel] {
+    static MODELS: OnceLock<Vec<MeliousModel>> = OnceLock::new();
+    MODELS.get_or_init(|| {
+        let Ok(list) = std::env::var("MELIOUS_MODELS") else {
+            return Vec::new();
+        };
+        list.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let parsed = match (fields.next(), fields.next(), fields.next(), fields.next()) {
+                    (Some(wire), Some(window), Some(images), None) => window
+                        .parse::<u64>()
+                        .ok()
+                        .zip(match images {
+                            "1" => Some(true),
+                            "0" => Some(false),
+                            _ => None,
+                        })
+                        .map(|(window, images)| (wire, window, images)),
+                    _ => None,
+                };
+                let Some((wire, context_window, supports_images)) = parsed else {
+                    tracing::error!(
+                        line,
+                        "MELIOUS_MODELS: line dropped, want `<id> <window> <0|1>`"
+                    );
+                    return None;
+                };
+                let id: &'static str = Box::leak(format!("melious/{wire}").into_boxed_str());
+                Some(MeliousModel {
+                    id,
+                    context_window,
+                    supports_images,
+                })
+            })
+            .collect()
+    })
+}
+
+fn melious_model(id: &str) -> Option<&'static MeliousModel> {
+    melious_models().iter().find(|model| model.id == id)
+}
+
+/// Whether the router registers `model`'s provider in this deployment. The
+/// OpenAI-compatible providers are optional (their key may be unset), so the
+/// picker must not offer an id that would fall back to the default model.
+pub(crate) fn provider_available(model: &str) -> bool {
+    let key = match model.split('/').next() {
+        Some("cerebras") => "CEREBRAS_API_KEY",
+        Some("fireworks") => "FIREWORK_API_KEY",
+        Some("melious") => "MELIOUS_API_KEY",
+        _ => return true,
+    };
+    std::env::var(key).is_ok_and(|value| !value.is_empty())
+}
+
 /// House name for an advertised id, or the id itself when the catalog has
 /// none (closed chat models keep their frontend names).
 #[must_use]
@@ -57,14 +129,22 @@ pub fn display_name(id: &str) -> &str {
         .unwrap_or(id)
 }
 
-/// Auto, the closed chat catalog, then the provisioned routed models.
+/// Auto, the closed chat catalog, then the provisioned routed models whose
+/// provider is configured, the discovered Melious models, then Gemini 4.
 #[must_use]
 pub fn advertised_models(gemini_4_models: &[&'static str]) -> Vec<&'static str> {
     let mut models = vec![AUTO_MODEL];
     models.extend_from_slice(CHAT_MODELS);
     for (model, _) in ROUTED_MODELS {
-        if !models.contains(model) {
+        if !models.contains(model) && provider_available(model) {
             models.push(model);
+        }
+    }
+    if provider_available("melious/") {
+        for model in melious_models() {
+            if !models.contains(&model.id) {
+                models.push(model.id);
+            }
         }
     }
     models.extend_from_slice(gemini_4_models);
@@ -97,7 +177,7 @@ pub fn supports_images(id: &str) -> Option<bool> {
         "fireworks/glm-5p3"
         | "fireworks/nemotron-lightning-3p5-30b-a3b"
         | "cerebras/gpt-oss-120b" => Some(false),
-        _ => None,
+        id => melious_model(id).map(|model| model.supports_images),
     }
 }
 
@@ -133,7 +213,7 @@ pub fn context_window(id: &str) -> Option<u64> {
         "fireworks/nemotron-lightning-3p5-30b-a3b" => 262_000,
         "fireworks/muse-glimmer-30b" => 131_000,
         "cerebras/gpt-oss-120b" => 131_072,
-        _ => return None,
+        id => return melious_model(id).map(|model| model.context_window),
     })
 }
 

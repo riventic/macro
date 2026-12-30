@@ -1,4 +1,6 @@
-use super::{AUTO_MODEL, ROUTED_MODELS, advertised_models, display_name, resolve};
+use super::{
+    AUTO_MODEL, ROUTED_MODELS, advertised_models, display_name, provider_available, resolve,
+};
 use agent_loop::{GEMINI_4_CARBON, GEMINI_4_NEON};
 use ai_chat_core::models::CHAT_MODELS;
 
@@ -14,14 +16,19 @@ fn advertised_models_lead_with_auto_then_chat_then_routed() {
     );
     assert_eq!(models[0], AUTO_MODEL);
     assert_eq!(&models[1..=CHAT_MODELS.len()], CHAT_MODELS);
-    assert_eq!(
-        &models[CHAT_MODELS.len() + 1..],
-        ROUTED_MODELS
+    let routed = ROUTED_MODELS
+        .iter()
+        .map(|(model, _)| *model)
+        .filter(|model| *model != AUTO_MODEL && !CHAT_MODELS.contains(model))
+        .filter(|model| provider_available(model))
+        .collect::<Vec<_>>();
+    let rest = &models[CHAT_MODELS.len() + 1..];
+    assert_eq!(&rest[..routed.len()], routed.as_slice());
+    // Discovered Melious models (MELIOUS_MODELS) follow the routed extras.
+    assert!(
+        rest[routed.len()..]
             .iter()
-            .map(|(model, _)| *model)
-            .filter(|model| *model != AUTO_MODEL && !CHAT_MODELS.contains(model))
-            .collect::<Vec<_>>()
-            .as_slice()
+            .all(|model| model.starts_with("melious/"))
     );
 }
 

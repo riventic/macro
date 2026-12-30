@@ -57,9 +57,6 @@ env_var! {
     struct ApiKeys {
         AnthropicApiKey,
         OpenaiApiKey,
-        CerebrasApiKey,
-        /// Doppler name is `FIREWORK_API_KEY` (singular), from `shared_ai`.
-        FireworkApiKey,
         GoogleGenerativeAiApiKey
     }
 }
@@ -78,6 +75,11 @@ const CEREBRAS_BASE_URL: &str = "https://api.cerebras.ai/v1";
 const FIREWORKS_PROVIDER: &str = "fireworks";
 /// Fireworks inference endpoint (OpenAI-compatible Chat Completions API).
 const FIREWORKS_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
+/// Provider segment Melious is registered under (OpenAI-compatible Chat
+/// Completions, EU-hosted open-weight models).
+const MELIOUS_PROVIDER: &str = "melious";
+/// Melious inference endpoint; `MELIOUS_BASE_URL` overrides it.
+const MELIOUS_BASE_URL: &str = "https://api.melious.ai/v1";
 /// Provider segment Google Gemini is registered under (native GenerateContent).
 const GOOGLE_PROVIDER: &str = "google";
 /// Output cap for OpenAI-compatible Chat Completions hosts, whose limits
@@ -423,8 +425,11 @@ impl<H: HttpClientExt + Clone + 'static> ModelRouter<H> {
 impl ModelRouter {
     /// Build a router with the built-in providers from the environment.
     ///
-    /// Requires `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CEREBRAS_API_KEY`,
-    /// `FIREWORK_API_KEY`, and `GOOGLE_GENERATIVE_AI_API_KEY`. Chain
+    /// Requires `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and
+    /// `GOOGLE_GENERATIVE_AI_API_KEY`. The OpenAI-compatible providers are
+    /// optional: each is registered only when its key is set
+    /// (`CEREBRAS_API_KEY`, `FIREWORK_API_KEY`, `MELIOUS_API_KEY`), so a
+    /// deployment without one starts and its ids are unroutable. Chain
     /// `with_openai_provider` on the returned router to add more.
     pub fn try_from_env() -> Result<ModelRouter<MeteredHttpClient>, AgentError> {
         let env = ApiKeys::new()?;
@@ -475,15 +480,32 @@ impl ModelRouter {
                 .map_err(AgentError::from)
         };
         let gemini = build_gemini(None)?;
-        ModelRouter::new(anthropic, openai)
-            .with_gemini_client(gemini)
-            .with_gemini_replay_client(Arc::new(move |replay| build_gemini(Some(replay))))
-            .with_openai_provider(CEREBRAS_PROVIDER, CEREBRAS_BASE_URL, &env.cerebras_api_key)?
-            .with_openai_provider(
+        let melious_base_url = macro_env_var::maybe_read_env("MELIOUS_BASE_URL")
+            .unwrap_or_else(|| MELIOUS_BASE_URL.to_owned());
+        let optional = [
+            (
+                CEREBRAS_PROVIDER,
+                CEREBRAS_BASE_URL.to_owned(),
+                "CEREBRAS_API_KEY",
+            ),
+            // Doppler name is `FIREWORK_API_KEY` (singular), from `shared_ai`.
+            (
                 FIREWORKS_PROVIDER,
-                FIREWORKS_BASE_URL,
-                &env.firework_api_key,
-            )
+                FIREWORKS_BASE_URL.to_owned(),
+                "FIREWORK_API_KEY",
+            ),
+            (MELIOUS_PROVIDER, melious_base_url, "MELIOUS_API_KEY"),
+        ];
+        let mut router = ModelRouter::new(anthropic, openai)
+            .with_gemini_client(gemini)
+            .with_gemini_replay_client(Arc::new(move |replay| build_gemini(Some(replay))));
+        for (provider, base_url, key_var) in optional {
+            if let Some(key) = macro_env_var::maybe_read_env(key_var).filter(|key| !key.is_empty())
+            {
+                router = router.with_openai_provider(provider, &base_url, &key)?;
+            }
+        }
+        Ok(router)
     }
 
     /// The process-wide full router, built from the environment on first use.
