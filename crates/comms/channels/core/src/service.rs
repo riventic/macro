@@ -165,6 +165,25 @@ fn mention_matches(mention: &EntityMention, options: &CreateEntityMentionOptions
         && mention.user_id == options.user_id
 }
 
+/// The record whose view access decides whether a reference is listed: a
+/// comment's parent, or the CRM record a mention comes from.
+fn gating_record(reference: &AttachmentEntityReference) -> Option<(&str, &str)> {
+    match reference {
+        AttachmentEntityReference::Comment(comment) => {
+            Some((&comment.parent_entity_type, &comment.parent_entity_id))
+        }
+        AttachmentEntityReference::Generic(generic)
+            if matches!(
+                generic.source_entity_type.as_str(),
+                "crm_company" | "crm_contact"
+            ) =>
+        {
+            Some((&generic.source_entity_type, &generic.source_entity_id))
+        }
+        _ => None,
+    }
+}
+
 fn require_user_actor(actor: &Sender) -> Result<MacroUserIdStr<'static>, ChannelMutationErr> {
     actor
         .as_user()
@@ -1261,16 +1280,12 @@ where
             .map_err(ChannelMessagesErr::Repo)?;
 
         // Channel rows are scoped to the viewer's channels in the repo; comment
-        // rows come back for every parent and are authorized here.
+        // rows and CRM-sourced mentions come back for every record and are
+        // authorized here.
         let parents: HashSet<(String, String)> = references
             .iter()
-            .filter_map(|reference| match reference {
-                AttachmentEntityReference::Comment(comment) => Some((
-                    comment.parent_entity_type.clone(),
-                    comment.parent_entity_id.clone(),
-                )),
-                _ => None,
-            })
+            .filter_map(gating_record)
+            .map(|(kind, id)| (kind.to_owned(), id.to_owned()))
             .collect();
         let span = tracing::Span::current();
         span.record("comment_parents", parents.len());
@@ -1287,12 +1302,10 @@ where
                 }
             }
         }
-        references.retain(|reference| match reference {
-            AttachmentEntityReference::Comment(comment) => viewable_parents.contains(&(
-                comment.parent_entity_type.clone(),
-                comment.parent_entity_id.clone(),
-            )),
-            _ => true,
+        references.retain(|reference| {
+            gating_record(reference).is_none_or(|(kind, id)| {
+                viewable_parents.contains(&(kind.to_owned(), id.to_owned()))
+            })
         });
         span.record("references", references.len());
 

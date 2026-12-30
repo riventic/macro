@@ -776,6 +776,51 @@ async fn attachment_references_withhold_comments_without_parent_access() {
     );
 }
 
+#[tokio::test]
+async fn attachment_references_keep_crm_sources_only_when_viewable() {
+    let mut repo = empty_repo();
+    repo.expect_get_attachment_references()
+        .returning(|_, _, _| {
+            Box::pin(async {
+                Ok([
+                    ("crm_company", "company-visible"),
+                    ("crm_company", "company-hidden"),
+                    ("crm_contact", "contact-hidden"),
+                ]
+                .into_iter()
+                .map(|(kind, id)| {
+                    AttachmentEntityReference::Generic(crate::models::AttachmentGenericReference {
+                        source_entity_type: kind.to_string(),
+                        source_entity_id: id.to_string(),
+                        entity_type: "document".to_string(),
+                        entity_id: "target".to_string(),
+                        user_id: None,
+                        created_at: Utc::now(),
+                    })
+                })
+                .collect())
+            })
+        });
+    let svc = ChannelServiceImpl::new(repo).with_comment_parent_access(Arc::new(
+        FakeCommentParentAccess(vec![("crm_company", "company-visible")]),
+    ));
+    let refs = svc
+        .get_attachment_references(
+            "document".to_string(),
+            "target".to_string(),
+            "macro|placeholder-sender@example.com".to_string(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(refs.len(), 1);
+    assert!(matches!(
+        &refs[0],
+        AttachmentEntityReference::Generic(generic)
+            if generic.source_entity_id == "company-visible"
+    ));
+}
+
 // --- center_window tests ---
 
 // --- get_channel_messages_around tests ---

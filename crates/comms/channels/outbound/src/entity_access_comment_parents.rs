@@ -54,16 +54,18 @@ impl<E: EntityAccessService> CommentParentAccess for EntityAccessCommentParents<
         let Ok(viewer) = MacroUserIdStr::try_from(viewer.to_string()) else {
             return Ok(false);
         };
-        match self
-            .entity_access_service
-            .check_access(
-                Some(&viewer.0),
-                parent_entity_id,
-                entity_type,
-                AccessLevel::View,
-            )
-            .await
-        {
+        // A mention keeps the id its source had when it was recorded, so a
+        // merged CRM record is checked under the record it was merged into.
+        let access = async {
+            let entity_id = self
+                .entity_access_service
+                .current_entity_id(parent_entity_id, entity_type)
+                .await?;
+            self.entity_access_service
+                .check_access(Some(&viewer.0), &entity_id, entity_type, AccessLevel::View)
+                .await
+        };
+        match access.await {
             Ok(_) => Ok(true),
             Err(
                 AccessError::Unauthorized
