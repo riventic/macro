@@ -71,6 +71,22 @@ fn is_allowed_original_url_with_local_origin(url: &Url, local_origin: Option<&Ur
     match url.scheme() {
         // The app owns the custom scheme and handles all macro URI routes itself.
         "macro" => true,
+        "riventic-macro" if local_origin.is_some() => {
+            url.username().is_empty()
+                && url.password().is_none()
+                && url.port().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && match url.host_str() {
+                    Some("login" | "inbox-link-callback" | "github-link-callback") => {
+                        url.path().is_empty()
+                    }
+                    Some("android-auth") => url.path().strip_prefix('/').is_some_and(|nonce| {
+                        uuid::Uuid::parse_str(nonce).is_ok_and(|id| id.to_string() == nonce)
+                    }),
+                    _ => false,
+                }
+        }
         "tauri" => url.host_str() == Some("localhost"),
         "http" => matches!(url.host_str(), Some("localhost" | "tauri.localhost")),
         "https" => matches!(
