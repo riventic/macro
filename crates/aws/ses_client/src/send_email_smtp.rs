@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
-use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 /// Send an HTML email over plaintext SMTP (no TLS/auth — Mailpit accepts any).
 pub async fn send_email_smtp(
@@ -35,9 +35,24 @@ pub async fn send_email_smtp(
     Ok(())
 }
 
+/// Parse `address` or `"Name" <address>`.
 fn mailbox(email: &str) -> Result<Mailbox> {
-    let address: Address = email
+    email
         .parse()
-        .with_context(|| format!("invalid email '{email}'"))?;
-    Ok(Mailbox::new(None, address))
+        .with_context(|| format!("invalid email '{email}'"))
+}
+
+#[cfg(test)]
+mod test {
+    use super::mailbox;
+
+    #[test]
+    fn mailbox_accepts_a_bare_and_a_named_address() {
+        let bare = mailbox("no-reply@example.com").unwrap();
+        assert_eq!((bare.name, bare.email.to_string()), (None, "no-reply@example.com".into()));
+
+        let named = mailbox("\"Ada (via Macro)\" <no-reply@example.com>").unwrap();
+        assert_eq!(named.name.as_deref(), Some("Ada (via Macro)"));
+        assert_eq!(named.email.to_string(), "no-reply@example.com");
+    }
 }

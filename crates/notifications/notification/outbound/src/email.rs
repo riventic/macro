@@ -143,6 +143,39 @@ impl EmailServiceOps for aws_sdk_sesv2::Client {
     }
 }
 
+/// How notification email leaves the service: SMTP when `SMTP_HOST` is set, otherwise SES.
+pub enum EmailTransport {
+    /// Amazon SES.
+    Ses(aws_sdk_sesv2::Client),
+    /// The shared SMTP client. It sends the HTML body only: no reply-to address, no
+    /// plain-text alternative, no delivery tracking.
+    Smtp(ses_client::SesClient),
+}
+
+impl EmailTransport {
+    /// Pick the transport from the environment, by the same variable as `ses_client`.
+    pub fn from_env(client: aws_sdk_sesv2::Client, environment: &str) -> Self {
+        match std::env::var("SMTP_HOST") {
+            Ok(host) if !host.is_empty() => {
+                Self::Smtp(ses_client::SesClient::from_env(client, environment))
+            }
+            _ => Self::Ses(client),
+        }
+    }
+}
+
+impl EmailServiceOps for EmailTransport {
+    async fn send_email(&self, email: &OutgoingEmail<'_>) -> Result<(), Report> {
+        match self {
+            Self::Ses(client) => EmailServiceOps::send_email(client, email).await,
+            Self::Smtp(client) => client
+                .send_email(&email.from, email.to, email.subject, email.html_body)
+                .await
+                .map_err(|error| rootcause::report!("SMTP send failed: {error:#}")),
+        }
+    }
+}
+
 /// Puts an untrusted sender name on one line without the characters a quoted display name
 /// cannot carry, and caps it. Returns `None` when nothing printable is left.
 fn sanitize_from_name(raw: &str) -> Option<String> {
