@@ -31,7 +31,7 @@ pub use agent_loop::{AgentLoop, Session};
 pub use assistant_rounds::{AssistantRounds, ModelRound};
 pub use completion::{
     complete, complete_about_image, complete_with_history, complete_with_history_and_params,
-    complete_without_truncation,
+    complete_without_truncation, is_routable,
 };
 pub use connected_toolsets::render as render_connected_integrations;
 pub use convert::{

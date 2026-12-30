@@ -26,6 +26,13 @@ use {ai_usage_core::UsageContext, ai_usage_core::UsageRecorder};
 
 const ONE_SHOT_MAX_TOKENS: u64 = 16_000;
 
+/// Whether `model` routes to a provider this deployment registers. [`complete`]
+/// falls back to the default model for an id that does not route, so a caller
+/// that takes a model id from configuration checks it with this at startup.
+pub fn is_routable(model: &str) -> anyhow::Result<bool> {
+    Ok(ModelRouter::shared()?.route(model).is_ok())
+}
+
 /// Send a system prompt + user message and return the model's text response.
 ///
 /// This is the simple, non-streaming path for one-shot tasks like

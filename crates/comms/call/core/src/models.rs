@@ -589,6 +589,8 @@ pub struct EgressS3Config {
     pub access_key: String,
     /// AWS secret access key.
     pub secret: String,
+    /// S3-compatible endpoint the egress uploads to, path-style. `None` is AWS S3.
+    pub endpoint: Option<String>,
 }
 
 impl fmt::Debug for EgressS3Config {
@@ -598,6 +600,7 @@ impl fmt::Debug for EgressS3Config {
             .field("region", &self.region)
             .field("access_key", &"<redacted>")
             .field("secret", &"<redacted>")
+            .field("endpoint", &self.endpoint)
             .finish()
     }
 }

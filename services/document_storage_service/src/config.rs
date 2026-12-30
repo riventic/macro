@@ -82,6 +82,12 @@ maybe_env_vars! {
     /// used to build the ring-status URL included in VoIP push payloads.
     /// When unset, payloads omit the URL and native ring-status polling is off.
     pub struct CallRingStatusBaseUrl;
+    /// Optional routing id of the model for call summaries (e.g. `melious/<id>`).
+    /// Unset is upstream's default model.
+    pub struct CallSummaryModel;
+    /// Optional S3-compatible endpoint the egress uploads recordings to, path-style.
+    /// Unset is AWS S3.
+    pub struct CallRecordingS3Endpoint;
     /// S3 bucket for call recording egress.
     pub struct CallRecordingS3Bucket;
     /// AWS region for the call recording S3 bucket.

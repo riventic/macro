@@ -1099,6 +1099,9 @@ async fn run_server() -> anyhow::Result<()> {
                 region: region.as_ref().to_string(),
                 access_key: access_key.as_ref().to_string(),
                 secret: secret.as_ref().to_string(),
+                endpoint: config::CallRecordingS3Endpoint::new()
+                    .map(|endpoint| endpoint.as_ref().to_string())
+                    .filter(|endpoint| !endpoint.is_empty()),
             })
         }
         _ => None,
@@ -1133,12 +1136,20 @@ async fn run_server() -> anyhow::Result<()> {
         recording_storage,
         config.livekit_server_url.as_ref(),
     )
-    .with_summarizer(AiCallSummarizer::new(
-        ai_usage_outbound::composition::pg_recorder_with_enforcement(
+    .with_summarizer({
+        let recorder = ai_usage_outbound::composition::pg_recorder_with_enforcement(
             db.clone(),
             config.enable_ai_usage_enforcement,
-        ),
-    ));
+        );
+        // Unset or empty: upstream's model, and the router is built lazily as upstream does.
+        match config::CallSummaryModel::new()
+            .map(|model| model.as_ref().to_string())
+            .filter(|model| !model.is_empty())
+        {
+            Some(model) => AiCallSummarizer::with_model(recorder, model)?,
+            None => AiCallSummarizer::new(recorder),
+        }
+    });
     if let Some(secret) = internal_call_secret {
         call_service_builder = call_service_builder.with_internal_call_secret(secret);
     }
