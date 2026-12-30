@@ -83,6 +83,25 @@ impl PresignedUploadUrlPort for S3UploadUrlAdapter {
 
     // The key starts with the owner's id, an email: never recorded.
     #[tracing::instrument(skip(self, key), err)]
+    async fn get_document_storage_presigned_url(
+        &self,
+        key: &str,
+        expiry_seconds: u64,
+    ) -> anyhow::Result<String> {
+        let presigned = self
+            .client
+            .get_object()
+            .bucket(&self.document_storage_bucket)
+            .key(key)
+            .presigned(PresigningConfig::expires_in(Duration::from_secs(
+                expiry_seconds,
+            ))?)
+            .await?;
+        Ok(macro_aws_config::transform_aws_url(presigned.uri()))
+    }
+
+    // The key starts with the owner's id, an email: never recorded.
+    #[tracing::instrument(skip(self, key), err)]
     async fn put_document_storage_presigned_url(
         &self,
         key: &str,

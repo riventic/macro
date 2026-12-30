@@ -136,6 +136,13 @@ impl PresignedUploadUrlPort for TestUploadUrlPort {
     async fn document_object_exists(&self, _key: &str) -> anyhow::Result<bool> {
         Ok(false)
     }
+    async fn get_document_storage_presigned_url(
+        &self,
+        _key: &str,
+        _expiry_seconds: u64,
+    ) -> anyhow::Result<String> {
+        Ok(String::new())
+    }
     async fn put_document_storage_presigned_url(
         &self,
         _key: &str,
@@ -2430,6 +2437,13 @@ struct RecordingUploadUrlPort {
 }
 
 impl PresignedUploadUrlPort for RecordingUploadUrlPort {
+    async fn get_document_storage_presigned_url(
+        &self,
+        _key: &str,
+        _expiry_seconds: u64,
+    ) -> anyhow::Result<String> {
+        Ok(String::new())
+    }
     async fn delete_object(&self, key: &str) -> anyhow::Result<()> {
         self.deletions.lock().unwrap().push(key.to_string());
         if self.fail_delete {

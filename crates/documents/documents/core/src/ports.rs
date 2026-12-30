@@ -401,6 +401,14 @@ pub trait PresignedUploadUrlPort: Send + Sync + 'static {
         key: &str,
     ) -> impl Future<Output = anyhow::Result<bool>> + Send;
 
+    /// Browser-facing presigned GET for an object in the document storage bucket.
+    /// Local mode serves document content with it in place of a CloudFront URL.
+    fn get_document_storage_presigned_url(
+        &self,
+        key: &str,
+        expiry_seconds: u64,
+    ) -> impl Future<Output = anyhow::Result<String>> + Send;
+
     /// Returns the raw bytes of the cached Loro snapshot, or `None` if no snapshot exists.
     fn get_snapshot(
         &self,

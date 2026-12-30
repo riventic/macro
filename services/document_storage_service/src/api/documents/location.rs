@@ -10,7 +10,9 @@ use {
 };
 
 use crate::model::request::documents::location::LocationQueryParams;
-use crate::service::cloudfront::{get_cloudfront_signed_options, get_presigned_url};
+use crate::service::cloudfront::{
+    document_object_url, get_cloudfront_signed_options, get_presigned_url,
+};
 use axum::{
     Extension,
     body::Body,
@@ -19,10 +21,7 @@ use axum::{
     response::IntoResponse,
 };
 use model_owner::Owner;
-use s3_key::{
-    build_cloud_storage_bucket_document_key, build_docx_to_pdf_converted_document_key,
-    document_key_url_path,
-};
+use s3_key::{build_cloud_storage_bucket_document_key, build_docx_to_pdf_converted_document_key};
 use shared_types::{
     document::{DocumentBasic, FileType, FileTypeExt, response::LocationResponseData},
     response::{GenericErrorResponse, GenericResponse, PresignedUrl},
@@ -131,26 +130,7 @@ async fn sign_document_key(
         }
     }
 
-    let signed_options = get_cloudfront_signed_options(
-        &state
-            .config
-            .document_storage_service_cloudfront_signer_public_key_id,
-        state
-            .config
-            .document_storage_service_cloudfront_signer_private_key
-            .as_ref(),
-        state
-            .config
-            .document_storage_service_presigned_url_expiry_seconds,
-    )?;
-
-    let signed_url = get_presigned_url(
-        &state
-            .config
-            .document_storage_service_cloudfront_distribution_url,
-        &document_key_url_path(key),
-        &signed_options,
-    )?;
+    let signed_url = document_object_url(&state.s3_client, &state.config, key).await?;
 
     Ok(LocationResponseData::PresignedUrl(signed_url))
 }
@@ -221,6 +201,17 @@ async fn get_docx_urls(
         .await?
     };
     tracing::debug!(elapsed = ?start_shas.elapsed(), "got document shas");
+
+    if macro_aws_config::is_local_aws() {
+        let mut presigned_urls = Vec::with_capacity(shas.len());
+        for sha in shas {
+            presigned_urls.push(PresignedUrl {
+                presigned_url: document_object_url(&state.s3_client, &state.config, &sha).await?,
+                sha,
+            });
+        }
+        return Ok(LocationResponseData::PresignedUrls(presigned_urls));
+    }
 
     let signed_options = get_cloudfront_signed_options(
         &state
