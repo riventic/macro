@@ -6,6 +6,7 @@ area: "auth"
 crates: []
 paths:
   - "apps/web/src/features/auth/components/login-picker.tsx"
+  - "riventic/mobile/build.sh"
 severity: user-facing
 source: written
 ---
@@ -34,6 +35,12 @@ A user reported the misalignment on the sign-in screen.
 
 Compare each line’s midpoint with the button midpoint at phone and desktop widths.
 Use a browser for this layout check because a unit test cannot measure rendered text.
+
+## Mobile check
+
+The Linux runner failed while checking the iOS configuration. The build script
+queried a macOS temporary directory before the test could capture the configuration.
+Only query it on macOS. The existing mobile check exercises all three targets on Linux.
 
 ## Prior art
 
