@@ -87,7 +87,20 @@ const OPTIONAL_PROVIDERS: &[(&str, &str, &str)] = &[
 ];
 
 fn provider_key(name: &'static str) -> Option<String> {
-    macro_env_var::maybe_read_env(name).filter(|key| !key.trim().is_empty())
+    macro_env_var::maybe_read_env(name).filter(|key| configured_key(key))
+}
+
+// A required gateway setting can carry a placeholder on self-hosted stacks.
+fn configured_key(key: &str) -> bool {
+    !matches!(key.trim(), "" | "unused")
+}
+
+#[test]
+fn placeholder_keys_do_not_register_providers() {
+    for key in ["", "  ", "unused", " unused "] {
+        assert!(!configured_key(key));
+    }
+    assert!(configured_key("configured"));
 }
 
 /// Hide catalog entries for optional providers that this deployment did not configure.

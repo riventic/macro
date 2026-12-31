@@ -18,6 +18,19 @@ async fn adapter() -> (MockServer, DeadSimple) {
     (server, adapter)
 }
 
+#[tokio::test]
+async fn disabled_provider_never_contacts_the_vendor() {
+    let (server, mut adapter) = adapter().await;
+    for key in ["", "unused"] {
+        adapter.api_key = ApiKey::new(key.into());
+        assert!(matches!(
+            adapter.mailboxes().await,
+            Err(ProviderError::KeyRefused)
+        ));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
 fn inbox_id() -> ProviderMailboxId {
     ProviderMailboxId("0193a1b2-0000-7000-8000-000000000001".to_owned())
 }

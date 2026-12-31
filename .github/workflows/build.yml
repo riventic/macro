@@ -95,7 +95,8 @@ jobs:
           - slack_import_worker
           - static_file_service
           - unfurl_service
-          # One-shot task-embedding backfill (patch 0004), built by task_dedup_cli.
+          - whatsapp_session_service
+          # One-shot task-embedding backfill, built by task_dedup_cli.
           - backfill_task_embeddings
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -210,7 +211,7 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-  # Unit tests of the patched crates. Not here: tests that need a database
+  # Unit tests of the fork crates. Not here: tests that need a database
   # (documents_outbound, task_dedup_outbound, agent_session_outbound, call_outbound).
   services-test:
     needs: resolve
@@ -253,7 +254,7 @@ jobs:
         # code_mode_assets' build.rs runs bun on packages/code-mode-sdk.
         working-directory: source
         run: bun install --frozen-lockfile
-      - name: Test the patched crates
+      - name: Test the fork crates
         working-directory: source
         run: |
           cargo test --locked --no-fail-fast --lib --bins \
@@ -296,7 +297,9 @@ jobs:
         run: |
           docker run --rm --entrypoint sh macro-services:test -c '
             set -e
+            test -f /app/out/whatsapp_session_service
             for b in /app/out/*; do
+              test -x "$b"
               if ldd "$b" | grep -q "not found"; then echo "missing libs: $b"; ldd "$b"; exit 1; fi
             done
             ls -la /app/out /app/pdfium-lib/linux

@@ -238,7 +238,7 @@ pub async fn main() -> anyhow::Result<()> {
     let email_transport = EmailTransport::from_env(
         aws_sdk_sesv2::Client::new(&aws_config),
         &config.environment.to_string(),
-    );
+    )?;
     let email_adapter = SignedUnsubscribeLinks::new(
         EmailAdapter::new(
             email_transport,

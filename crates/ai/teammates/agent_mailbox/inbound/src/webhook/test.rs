@@ -106,17 +106,18 @@ fn a_wrong_secret_an_altered_body_or_an_old_delivery_is_refused() {
 }
 
 #[test]
-fn an_empty_secret_verifies_nothing() {
+fn disabled_secrets_verify_nothing() {
     let timestamp = now().timestamp().to_string();
 
-    let verified = verify(
-        &WebhookSecret::new(String::new()),
-        &headers(&timestamp, &sign("", &timestamp, BODY)),
-        BODY.as_bytes(),
-        now(),
-    );
-
-    assert_eq!(verified, Err(Refusal::BadSignature));
+    for key in ["", "unused"] {
+        let verified = verify(
+            &WebhookSecret::new(key.to_owned()),
+            &headers(&timestamp, &sign(key, &timestamp, BODY)),
+            BODY.as_bytes(),
+            now(),
+        );
+        assert_eq!(verified, Err(Refusal::BadSignature));
+    }
 }
 
 #[test]

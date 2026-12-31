@@ -122,6 +122,7 @@ impl DeadSimple {
         owner: MailboxOwner,
     ) -> Result<Self, DeadSimpleClientError> {
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
             .build()?;
         Ok(Self {
@@ -146,13 +147,17 @@ impl DeadSimple {
         }
     }
 
-    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+    fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, ProviderError> {
+        if matches!(self.api_key.0.trim(), "" | "unused") {
+            return Err(ProviderError::KeyRefused);
+        }
         let mut trace_headers = http::HeaderMap::new();
         macro_tower_layers::inject_trace_headers(&mut trace_headers);
-        self.client
+        Ok(self
+            .client
             .request(method, format!("{}{path}", self.base_url))
             .bearer_auth(&self.api_key.0)
-            .headers(trace_headers)
+            .headers(trace_headers))
     }
 }
 
@@ -467,7 +472,7 @@ impl MailProvider for DeadSimple {
             tags: [self.owner.tag()],
         };
         let inbox: Inbox = data(
-            self.request(Method::POST, "/v1/inboxes")
+            self.request(Method::POST, "/v1/inboxes")?
                 .header("Idempotency-Key", request.idempotency_key.to_string())
                 .json(&body),
             Operation::CreateInbox,
@@ -488,7 +493,7 @@ impl MailProvider for DeadSimple {
             max_attachment_size_mb: GUARDRAIL_MAX_ATTACHMENT_MB,
         };
         let path = format!("/v1/inboxes/{}/guardrails", segment(&mailbox.0));
-        let response = send_request(self.request(Method::PUT, &path).json(&guardrails)).await?;
+        let response = send_request(self.request(Method::PUT, &path)?.json(&guardrails)).await?;
         if !response.status().is_success() {
             return Err(failure(response, Operation::Other).await);
         }
@@ -500,7 +505,7 @@ impl MailProvider for DeadSimple {
         idempotent_delete(self.request(
             Method::DELETE,
             &format!("/v1/inboxes/{}", segment(&mailbox.0)),
-        ))
+        )?)
         .await
     }
 
@@ -517,7 +522,7 @@ impl MailProvider for DeadSimple {
         }
         let path = format!("/v1/inboxes/{}/messages", segment(&mailbox.0));
         let list: ProviderMessageList = data(
-            self.request(Method::GET, &path).query(&query),
+            self.request(Method::GET, &path)?.query(&query),
             Operation::Other,
         )
         .await?;
@@ -543,7 +548,7 @@ impl MailProvider for DeadSimple {
             segment(&mailbox.0),
             segment(&message.0)
         );
-        let found: Message = data(self.request(Method::GET, &path), Operation::Other).await?;
+        let found: Message = data(self.request(Method::GET, &path)?, Operation::Other).await?;
         found.try_into()
     }
 
@@ -562,7 +567,7 @@ impl MailProvider for DeadSimple {
         };
         let path = format!("/v1/inboxes/{}/messages", segment(&mailbox.0));
         let sent: SendResult = data(
-            self.request(Method::POST, &path)
+            self.request(Method::POST, &path)?
                 .header("Idempotency-Key", idempotency_key.to_string())
                 .json(&body),
             Operation::Send,
@@ -588,7 +593,7 @@ impl MailProvider for DeadSimple {
             segment(&message.0)
         );
         let sent: SendResult = data(
-            self.request(Method::POST, &path)
+            self.request(Method::POST, &path)?
                 .header("Idempotency-Key", idempotency_key.to_string())
                 .json(&ReplyBody {
                     text_body: &reply.text_body,
@@ -653,7 +658,7 @@ impl MailboxInventory for DeadSimple {
         let mut complete = false;
         for _ in 0..MAX_INBOX_PAGES {
             let mut request = self
-                .request(Method::GET, "/v1/inboxes")
+                .request(Method::GET, "/v1/inboxes")?
                 .query(&[("limit", "100")]);
             if let Some(cursor) = &cursor {
                 request = request.query(&[("cursor", cursor.as_str())]);

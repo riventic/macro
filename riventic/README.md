@@ -1,6 +1,6 @@
 # Riventic Macro
 
-This fork builds nine OCI images, the Android APK and the iOS beta from a single revision. The first import uses macro-inc/macro at 2d86135ba261d804377744ce93f55b950b24a2a0 and riventic/macro-images at f2ac5fe plus the call changes at 91df585. The commits retain the original patch IDs. See [license](../LICENSE.txt) and [web copyright](../apps/web/LICENSE). Riventic changed the server integrations, routing, native identity and build process in December 2026.
+This fork builds nine OCI images, the Android APK and the iOS beta from a single revision. The first import uses macro-inc/macro at 2d86135ba261d804377744ce93f55b950b24a2a0 and riventic/macro-images at f2ac5fe plus the call changes at 91df585. The old image repository is archived. Build from this tree without applying patches. See [license](../LICENSE.txt) and [web copyright](../apps/web/LICENSE). Riventic changed the server integrations, routing, native identity and build process in December 2026.
 
 ## Integration
 
@@ -8,6 +8,12 @@ This fork builds nine OCI images, the Android APK and the iOS beta from a single
 2. Check the service list, runtime packages, collaboration images, config, migrations, model integrations and native build requirements. Review source and dependency changes. Run actionlint, the mobile routing tests and the affected crate tests.
 3. After merge, dispatch build.yml on main. Grant this repository Actions write access to the existing nine GHCR packages first. The image tag is riventic- followed by the full commit SHA. Retry missing images on that SHA. Fixes get a new commit. Compare image digests, OCI revisions and smoke tests before changing private deployment pins.
 4. Keep production credentials and infrastructure outside this repository. Switch the deployment only after a backup and acceptance on an isolated stack. Retain the previous images and data backup. Record the fork commit, upstream base, image digests, mobile versions, APK digest and certificate fingerprint for each release.
+
+## Self-hosted services
+
+- Set SMTP_HOST to mailpit or loopback for local capture on port 1025. For authenticated delivery set SMTP_HOST, SMTP_USERNAME (sender address) and SMTP_PASSWORD together. Submission requires STARTTLS on port 587 or implicit TLS on port 465. SMTP_PORT overrides the port. With no SMTP settings the services use SES.
+- The model router ignores empty keys and the reserved placeholder `unused`. A disabled agent mailbox key blocks vendor requests. A disabled webhook secret rejects deliveries.
+- The services image includes whatsapp_session_service. Run it only on approved deployments with a persistent KMS key, direct database access, outbound connectivity and explicit account linking. Including the binary does not start it.
 
 ## Internal beta
 
