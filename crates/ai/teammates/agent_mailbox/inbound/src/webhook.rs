@@ -172,7 +172,7 @@ pub fn verify(
     }
 
     // An empty secret would accept anyone's signature: refuse instead.
-    if secret.0.is_empty() {
+    if matches!(secret.0.trim(), "" | "unused") {
         return Err(Refusal::BadSignature);
     }
     let mut mac =

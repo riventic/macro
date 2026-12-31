@@ -229,6 +229,10 @@ pub fn resolve(
         pull_aws_credentials(&mut env);
     }
 
+    // The launcher selects SES or local capture. Neither needs relay credentials.
+    env.remove("SMTP_USERNAME");
+    env.remove("SMTP_PASSWORD");
+
     // Worker OTLP uses HTTP rather than the other services' gRPC endpoint.
     // Apply the run's tracing policy after env overlays so traces-off cannot
     // inherit an enabled worker exporter from a shared environment.

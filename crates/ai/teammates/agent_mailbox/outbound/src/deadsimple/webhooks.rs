@@ -69,7 +69,7 @@ impl DeadSimple {
     /// Every webhook on the account.
     pub async fn webhooks(&self) -> Result<Vec<Webhook>, ProviderError> {
         let list: WebhookList =
-            data(self.request(Method::GET, "/v1/webhooks"), Operation::Other).await?;
+            data(self.request(Method::GET, "/v1/webhooks")?, Operation::Other).await?;
         Ok(list.webhooks)
     }
 
@@ -77,7 +77,7 @@ impl DeadSimple {
     /// off for failures in a row; also resets that count.
     pub async fn reactivate_webhook(&self, webhook_id: &str) -> Result<(), ProviderError> {
         let _: serde_json::Value = data(
-            self.request(Method::PATCH, &format!("/v1/webhooks/{webhook_id}"))
+            self.request(Method::PATCH, &format!("/v1/webhooks/{webhook_id}"))?
                 .json(&ActiveBody { is_active: true }),
             Operation::Other,
         )
@@ -125,7 +125,7 @@ impl DeadSimple {
         url: &str,
     ) -> Result<CreatedWebhook, CreateWebhookError> {
         let created: serde_json::Value = data(
-            self.request(Method::POST, "/v1/webhooks")
+            self.request(Method::POST, "/v1/webhooks")?
                 .json(&CreateWebhookBody {
                     url,
                     events: [MESSAGE_RECEIVED],
@@ -133,8 +133,7 @@ impl DeadSimple {
                 }),
             Operation::Other,
         )
-        .await
-        .map_err(CreateWebhookError::Provider)?;
+        .await?;
         created_webhook(&created)
     }
 }
@@ -180,7 +179,7 @@ pub enum EnsureWebhookError {
 pub enum CreateWebhookError {
     /// The provider refused or was unreachable; nothing was created.
     #[error(transparent)]
-    Provider(ProviderError),
+    Provider(#[from] ProviderError),
     /// The provider created a webhook but its answer had no id or secret:
     /// delete that webhook in the provider and register again.
     #[error(
