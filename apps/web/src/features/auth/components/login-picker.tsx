@@ -21,7 +21,7 @@ export function LoginPicker(props: {
         <AuthButton autofocus onClick={props.onGoogle}>
           {t('workspaceLogin.signIn')}
         </AuthButton>
-        <p>{t('workspaceLogin.vpn')}</p>
+        <p class="text-center text-balance">{t('workspaceLogin.vpn')}</p>
       </div>
     );
   }

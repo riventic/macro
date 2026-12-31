@@ -35,7 +35,9 @@ case "$1" in
   ios|simulator)
     target=aarch64
     if [[ "$1" == simulator ]]; then target=aarch64-sim; fi
-    export TMPDIR
-    TMPDIR="$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)"
+    if [[ "$OSTYPE" == darwin* ]]; then
+      export TMPDIR
+      TMPDIR="$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)"
+    fi
     cargo tauri ios build --target "$target" --ci --no-sign --config "$config" -- --no-default-features ;;
 esac
