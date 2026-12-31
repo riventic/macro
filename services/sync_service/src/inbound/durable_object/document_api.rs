@@ -153,6 +153,7 @@ impl SyncSession {
             storage: &storage,
             attribution: stored_attribution,
         };
+        self.validate_document_sockets(document_id, None).await?;
         let effects = WorkerDocumentEffects {
             session: self,
             document_state: &state,

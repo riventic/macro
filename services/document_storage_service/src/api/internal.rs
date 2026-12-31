@@ -119,6 +119,10 @@ pub fn router(state: ApiContext) -> Router<ApiContext> {
                 .layer(ensure_document_exists_middleware.clone()),
         )
         .route(
+            "/documents/{document_id}/sync-access",
+            post(get_document_access_level::sync_access),
+        )
+        .route(
             "/documents/{document_id}/access_level",
             get(get_document_access_level::handler),
         )

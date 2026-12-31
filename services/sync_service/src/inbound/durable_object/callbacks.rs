@@ -10,6 +10,7 @@ impl SyncSession {
             session_storage: Mutex::new(None),
             awareness: EphemeralStore::new(5_000),
             ws_meta_map: Arc::new(Mutex::new(Default::default())),
+            document_recipients: Mutex::new(BTreeSet::new()),
             inbound: Arc::new(Mutex::new(HashMap::new())),
             pending_blame: Arc::new(Mutex::new(Vec::new())),
             pending_editors: Arc::new(Mutex::new(Default::default())),
@@ -266,8 +267,10 @@ impl SyncSession {
                 self.forget_websocket_metadata(&ws).await;
                 return Ok(());
             }
-            self.validate_surface_sockets(None).await?;
             let peer_ids = Wsm::new(self, &ws).get_peer_ids(true).await?;
+            if !peer_ids.is_empty() {
+                self.validate_sockets(None).await?;
+            }
             for peer_id in peer_ids {
                 self.awareness.delete(&peer_id.to_string());
                 let update = self.awareness.encode(&peer_id.to_string());

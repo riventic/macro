@@ -25,7 +25,8 @@ jobs:
       - run: bun install --ignore-scripts --frozen-lockfile
       - run: ../../node_modules/.bin/vitest run src/lib/core/auth/native-auth.test.ts src/lib/core/constant/servers.test.ts src/lib/core/util/macroAppUrl.test.ts src/lib/core/component/LexicalMarkdown/plugins/text-paste/textPastePlugin.test.ts
         working-directory: apps/web
-      - run: shellcheck riventic/mobile/build.sh
+      - run: shellcheck riventic/mobile/*.sh
+      - run: riventic/mobile/test-build.sh
 
   # No deployment endpoints, permanent credentials or distributable artifacts.
   native:

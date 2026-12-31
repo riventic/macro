@@ -138,11 +138,13 @@ pub fn send_initial_sync(socket: &Socket, snapshot: &[u8], awareness: &[u8]) -> 
 }
 
 /// Broadcasts an awareness update to every connected peer except `from`.
-pub fn broadcast_awareness(dss: &SyncSession, from: &Socket, awareness: &[u8]) -> Result<()> {
+pub fn broadcast_awareness(dss: &SyncSession, from: &Socket, awareness: &[u8]) -> Result<usize> {
+    let mut targets = 0;
     for socket in dss.get_sockets() {
         if socket == *from {
             continue;
         }
+        targets += 1;
         // A dead peer socket must not abort delivery to the remaining peers.
         if let Err(e) = socket.send(FromRemote::RemoteAwareness {
             awareness: SliceWrapper::Raw(awareness),
@@ -150,7 +152,7 @@ pub fn broadcast_awareness(dss: &SyncSession, from: &Socket, awareness: &[u8]) -
             tracing::warn!(error = ?e, "failed to send awareness to a peer; continuing");
         }
     }
-    Ok(())
+    Ok(targets)
 }
 
 // Max receiving websocket message is 1Mb
@@ -171,11 +173,8 @@ pub async fn process_message(
     telemetry: &mut InboundMessageTelemetry,
 ) -> Result<()> {
     // Loading the document after hibernation can yield to a revocation. Check
-    // the surface grant again immediately before handling any protocol message.
-    if !dss
-        .validate_surface_sockets(Some(sender.websocket()))
-        .await?
-    {
+    // all grants immediately before handling any protocol message.
+    if !dss.validate_sockets(Some(sender.websocket())).await? {
         return Ok(());
     }
     trace!(
@@ -313,10 +312,10 @@ pub async fn process_message(
                 return Ok(());
             }
             let encodede = awareness.encode_all();
-            let sockets = dss.get_sockets();
-            telemetry.broadcast_targets =
-                Some(sockets.iter().filter(|socket| *socket != sender).count());
-            broadcast_awareness(dss, sender, &encodede).context("failed to broadcast awareness")?;
+            telemetry.broadcast_targets = Some(
+                broadcast_awareness(dss, sender, &encodede)
+                    .context("failed to broadcast awareness")?,
+            );
         }
         // Handle a peer requesting a specific set of updates from the document.
         // The client sends a version vector (not frontiers) so unknown peers

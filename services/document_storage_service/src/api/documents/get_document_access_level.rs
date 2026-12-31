@@ -74,3 +74,41 @@ pub async fn handler(
     )
         .into_response()
 }
+
+/// Resolve the distinct principals in one sync room using the same access
+/// policy as document reads. A missing user means a public link.
+pub(crate) async fn sync_access(
+    State(ctx): State<ApiContext>,
+    _auth: MacroAuthorizationExtractor<
+        AuthorizationService,
+        macro_authorization_inbound::InternalOnly,
+    >,
+    Path(Params { document_id }): Path<Params>,
+    Json(users): Json<Vec<Option<String>>>,
+) -> Result<Json<Vec<(Option<String>, Option<AccessLevel>)>>, StatusCode> {
+    use futures::{StreamExt, TryStreamExt, stream};
+
+    use macro_user_id::user_id::MacroUserIdStr;
+
+    let levels = stream::iter(users)
+        .map(|user| async {
+            let principal = user
+                .as_deref()
+                .map(MacroUserIdStr::try_from)
+                .transpose()
+                .map_err(|_| StatusCode::BAD_REQUEST)?;
+            let level = ctx
+                .entity_access_service
+                .get_access_level(principal.as_deref(), &document_id, EntityType::Document)
+                .await
+                .map_err(|error| {
+                    tracing::error!(?error, "sync access lookup failed");
+                    StatusCode::INTERNAL_SERVER_ERROR
+                })?;
+            Ok::<_, StatusCode>((user, level))
+        })
+        .buffer_unordered(8)
+        .try_collect()
+        .await?;
+    Ok(Json(levels))
+}

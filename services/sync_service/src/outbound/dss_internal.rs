@@ -1,4 +1,6 @@
+use crate::auth::AccessLevel;
 use serde::Serialize;
+use std::collections::{BTreeSet, HashMap};
 use tracing::error;
 use worker::{Env, Fetch, Method, Request, RequestInit};
 
@@ -54,6 +56,50 @@ impl<'a> DssInternalClient<'a> {
         Self { env }
     }
 
+    /// A single request for all connected users. Never reuse results across room events.
+    pub(crate) async fn document_access(
+        &self,
+        document_id: &str,
+        users: &BTreeSet<Option<String>>,
+    ) -> worker::Result<HashMap<Option<String>, AccessLevel>> {
+        let url = format!(
+            "{}/internal/documents/{document_id}/sync-access",
+            self.dss_url()?
+        );
+        let levels: Vec<(Option<String>, Option<AccessLevel>)> = crate::timeout_ez!(async {
+            let mut response = self.post_json(&url, users).await?;
+            if response.status_code() != 200 {
+                return Err(worker::Error::from("document access lookup failed"));
+            }
+            response.json().await
+        })?;
+        Ok(levels
+            .into_iter()
+            .filter_map(|(user, level)| level.map(|level| (user, level)))
+            .collect())
+    }
+
+    async fn post_json(
+        &self,
+        url: &str,
+        body: &impl Serialize,
+    ) -> worker::Result<worker::Response> {
+        let mut request = Request::new_with_init(
+            url,
+            RequestInit::new()
+                .with_method(Method::Post)
+                .with_body(Some(serde_json::to_string(body)?.into())),
+        )?;
+        request.headers_mut()?.set(
+            MACRO_DOCUMENT_STORAGE_SERVICE_AUTH_HEADER_KEY,
+            &self.internal_auth_key()?,
+        )?;
+        request
+            .headers_mut()?
+            .set("Content-Type", "application/json")?;
+        Fetch::Request(request).send().await
+    }
+
     fn dss_url(&self) -> worker::Result<String> {
         Ok(self.env.var("DSS_URL")?.to_string())
     }
@@ -86,20 +132,7 @@ impl DssInternal for DssInternalClient<'_> {
             serde_json::json!({ "editors": editors })
         };
         loop {
-            let mut request = Request::new_with_init(
-                &url,
-                RequestInit::new()
-                    .with_method(Method::Post)
-                    .with_body(Some(body.to_string().into())),
-            )?;
-            request.headers_mut()?.set(
-                MACRO_DOCUMENT_STORAGE_SERVICE_AUTH_HEADER_KEY,
-                &self.internal_auth_key()?,
-            )?;
-            request
-                .headers_mut()?
-                .set("Content-Type", "application/json")?;
-            let response = Fetch::Request(request).send().await?;
+            let response = self.post_json(&url, &body).await?;
             match response.status_code() {
                 200 => return Ok(()),
                 422 if body.get("editors").is_some() => {

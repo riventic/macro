@@ -49,6 +49,7 @@ pub mod status_codes {
 const DOCUMENT_ID_KEY: &str = "DOCUMENT_ID";
 
 mod callbacks;
+mod document_access;
 pub(crate) mod document_api;
 mod document_delete;
 mod document_effects;
@@ -112,6 +113,8 @@ pub struct SyncSession {
     awareness: EphemeralStore,
     /// a map from websocket's ID's to websocket metadata
     ws_meta_map: Arc<Mutex<WsMetaMap>>,
+    /// Document recipients verified for this event under mutation_barrier.
+    document_recipients: Mutex<BTreeSet<String>>,
     /// Partial inbound messages, isolated by connection.
     inbound: InboundBuffers,
     /// Buffered blame events. Flushed via D1 batch on each alarm tick.
@@ -422,7 +425,8 @@ impl SyncSession {
             && let Ok(snapshot) = state.export_compact_snapshot(document_id)
         {
             let awareness = self.awareness.encode_all();
-            for ws in &self.state.get_websockets() {
+            self.validate_document_sockets(document_id, None).await?;
+            for ws in &self.active_websockets() {
                 if let Err(e) = protocol::send_initial_sync(
                     &self.socket_for(ws),
                     snapshot.as_slice(),
@@ -451,7 +455,7 @@ impl SyncSession {
         include_ai: bool,
     ) -> Result<Response> {
         if !self.state.get_websockets().is_empty() {
-            self.validate_surface_sockets(None).await?;
+            self.validate_sockets(None).await?;
         }
         let mut peer_ids: BTreeSet<u64> = BTreeSet::new();
         for ws in self.get_websockets() {
@@ -636,7 +640,21 @@ impl SyncSession {
                 trace!("document_id={document_id} already set");
             }
 
-            //  Below is websocket stuff only i.e connect
+            // Reject stale credentials before accepting a socket, including
+            // reconnects with a signed token issued before access changed.
+            if claims.session_kind == SessionKind::Document {
+                let users = BTreeSet::from([claims.user_id.clone()]);
+                let levels = crate::dss_internal::DssInternalClient::new(&self.env)
+                    .document_access(document_id, &users)
+                    .await?;
+                if !claims
+                    .access_level
+                    .still_allowed(levels.get(&claims.user_id))
+                {
+                    return Ok(response(status_codes::FORBIDDEN));
+                }
+            }
+
             let pair = WebSocketPair::new().context("failed to create websocket pair")?;
 
             // Whether this peer is the first to join the session (used to
