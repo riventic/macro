@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoroDoc } from "loro-crdt";
-import { createFetchMock, type Miniflare } from "miniflare";
+import type { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
 	FromPeer,
@@ -25,20 +25,8 @@ type TestClient = {
 	closed: Promise<number>;
 };
 const effects: string[] = [];
-const fetchMock = createFetchMock();
-fetchMock.disableNetConnect();
-for (const method of ["POST", "PUT"]) {
-	fetchMock
-		.get("https://dss.test")
-		.intercept({ path: /.*/, method })
-		.reply(200, (options) => {
-			effects.push(options.path);
-			return "";
-		})
-		.persist();
-}
 beforeAll(async () => {
-	mf = await setupMiniflare({ persistPath, fetchMock });
+	mf = await setupMiniflare({ persistPath, dssEffects: effects });
 }, 60_000);
 afterAll(async () => {
 	await mf?.dispose();
@@ -314,7 +302,7 @@ test("pending, revoked and expired sessions fail closed; unsupported endpoints s
 	// minimal JS Durable Object. Check the actual server close code then restart.
 	await mf.dispose();
 	expect(await active.closed).toBe(1008);
-	mf = await setupMiniflare({ persistPath, migrate: false, fetchMock });
+	mf = await setupMiniflare({ persistPath, migrate: false, dssEffects: effects });
 	expect((await connect("surface", id)).status).toBe(403);
 });
 
@@ -348,7 +336,7 @@ test("surface expiry stops idle sockets and survives persisted state reload", as
 	});
 	await mf.dispose();
 	expect(await active.closed).toBe(1008);
-	mf = await setupMiniflare({ persistPath, migrate: false, fetchMock });
+	mf = await setupMiniflare({ persistPath, migrate: false, dssEffects: effects });
 	expect((await connect("surface", revoked)).status).toBe(403);
 	expect(await content("surface", id)).toBe("persisted live");
 	expect(effects.some((path) => path.includes(id))).toBe(false);
@@ -366,7 +354,7 @@ test("same-UUID operation logs replay independently after eviction before the sn
 		expect(ack.isRemoteUpdateAck()).toBe(true);
 	}
 	await mf.dispose();
-	mf = await setupMiniflare({ persistPath, migrate: false, fetchMock });
+	mf = await setupMiniflare({ persistPath, migrate: false, dssEffects: effects });
 	expect(await content("surface", id)).toBe("surface persisted op");
 	expect(await content("document", id)).toBe("document persisted op");
 });

@@ -33,6 +33,13 @@ When a client updates a document via a WebSocket message, we apply the update to
 Unfortunately, query params are the best way to authenticate a websocket connection. Since we use tls, query params should be encrypted in transit.
 the `sync-service` will verify the jwt and ensure that the user has the correct permissions to access the document.
 
+Document sockets check current permissions through the internal DSS
+`POST /internal/documents/{document_id}/sync-access` endpoint before connecting
+and processing protocol messages. Each broadcast checks the room's distinct
+users, including public-link viewers. A downgrade requires a fresh grant.
+When DSS cannot verify access the session excludes those sockets. Deploy
+the DSS route before the worker. Surface sessions retain their own lifecycle.
+
 Document grants may also carry signed `agent_correlation_id` attribution. The
 worker preserves it through editor metadata and pending activity batches so
 separate code-mode invocations remain distinct, without changing permissions.

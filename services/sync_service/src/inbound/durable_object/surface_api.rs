@@ -284,7 +284,15 @@ impl SyncSession {
             return Vec::new();
         };
         if session_kind_from_storage_key(key) == SessionKind::Document {
-            return self.state.get_websockets();
+            let recipients = self.document_recipients.lock("document broadcast");
+            return self
+                .state
+                .get_websockets()
+                .into_iter()
+                .filter(|socket| {
+                    super::get_ws_id(&self.state, socket).is_ok_and(|id| recipients.contains(&id))
+                })
+                .collect();
         }
         if *self.surface_lifecycle.lock("broadcast surface lifecycle")
             != Some(SurfaceLifecycle::Ready)

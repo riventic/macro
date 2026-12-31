@@ -26,7 +26,7 @@ test -s dist/bundle-manifest.json
 cd tauri/src-tauri
 config=$(jq -cn --arg origin "$RIVENTIC_ORIGIN" --arg platform "$1" --slurpfile shared capabilities/default.json '
   ($shared[0] | .identifier = "cloud" | del(."$schema") |
-    .permissions |= map(if .identifier? == "http:default" then .allow = [{url:$origin}] else . end)) as $cloud |
+    .permissions |= map(if type == "object" and .identifier == "http:default" then .allow = [{url:$origin}] else . end)) as $cloud |
   {build:{beforeBuildCommand:"",frontendDist:"../../dist"},
    app:{security:{capabilities:[$cloud,"mobile-capability",
      (if $platform=="android" then "android-capability" else "ios-capability" end)]}}}')

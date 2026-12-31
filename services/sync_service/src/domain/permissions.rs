@@ -36,6 +36,11 @@ pub struct AuthToken {
 }
 
 impl AccessLevel {
+    /// A signed grant stays a ceiling. Require a fresh grant after a downgrade.
+    pub(crate) fn still_allowed(&self, current: Option<&Self>) -> bool {
+        current.is_some_and(|level| level >= self)
+    }
+
     pub fn write_access_for(&self, kind: SessionKind) -> WriteAccess {
         match (self, kind) {
             (Self::View, _) | (Self::Comment, SessionKind::Surface) => WriteAccess::None,

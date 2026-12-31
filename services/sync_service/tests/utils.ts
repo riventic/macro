@@ -1,6 +1,6 @@
 import { intoFrames, Reassembler } from '../../../packages/collaboration/src/websocket/platform/framing/frames';
 import { EphemeralStore, LoroDoc } from 'loro-crdt';
-import { Miniflare, type MiniflareOptions, type WebSocket } from 'miniflare';
+import { createFetchMock, Miniflare, type WebSocket } from 'miniflare';
 import { assert } from 'vitest';
 import jwt from 'jsonwebtoken';
 import {
@@ -38,10 +38,28 @@ export async function setupMiniflare(
     dssUrl?: string;
     lexicalServiceUrl?: string;
     lexicalServiceAuthKey?: string | null;
-    fetchMock?: MiniflareOptions['fetchMock'];
+    dssEffects?: string[];
   } = {},
 ) {
   const persist = (name: string) => options.persistPath ? `${options.persistPath}/${name}` : false;
+  const fetchMock = options.dssUrl ? undefined : createFetchMock();
+  if (fetchMock) {
+    fetchMock.disableNetConnect();
+    if (options.lexicalServiceUrl) fetchMock.enableNetConnect(new URL(options.lexicalServiceUrl).host);
+    const dss = fetchMock.get("https://dss.test");
+    dss.intercept({ path: /\/sync-access$/, method: "POST" })
+      .reply(200, async ({ body }) => {
+        const users: (string | null)[] = await new Response(body).json();
+        return JSON.stringify(users.map(user => [user, "owner"]));
+      })
+      .persist();
+    for (const method of ["POST", "PUT"]) {
+      dss.intercept({ path: /.*/, method }).reply(200, ({ path }) => {
+        options.dssEffects?.push(path);
+        return "";
+      }).persist();
+    }
+  }
   const mf = new Miniflare({
     d1Databases: {
       USER_PEER_MAPPING: 'user-peer-mapping-database-id',
@@ -68,16 +86,16 @@ export async function setupMiniflare(
     d1Persist: persist('d1'),
     kvPersist: persist('kv'),
     r2Persist: persist('r2'),
-    fetchMock: options.fetchMock,
+    fetchMock,
     bindings: {
-      ...(options.fetchMock ? { DSS_URL: "https://dss.test", DSS_INTERNAL_AUTH_KEY: "local" } : {}),
+      DSS_URL: options.dssUrl ?? "https://dss.test",
+      DSS_INTERNAL_AUTH_KEY: "local",
       DOCUMENT_PERMISSIONS_SECRET: "local",
       INTERNAL_API_SECRET_KEY: "INTERNAL_API_SECRET",
       INTERNAL_API_SECRET,
       SPS_API_SECRET_KEY: "local",
       SPS_URL: "http://localhost:8092",
       local:true,
-      ...(options.dssUrl ? { DSS_URL: options.dssUrl, DSS_INTERNAL_AUTH_KEY: "local" } : {}),
       ...(options.lexicalServiceUrl
         ? { LEXICAL_SERVICE_URL: options.lexicalServiceUrl, ...(options.lexicalServiceAuthKey === null ? {} : { LEXICAL_SERVICE_AUTH_KEY: options.lexicalServiceAuthKey ?? "lexical-key" }) }
         : {}),

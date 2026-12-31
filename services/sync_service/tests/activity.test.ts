@@ -11,11 +11,12 @@ import { createTestWebSocket, setupMiniflare } from './utils';
 
 type Editor = { actor: string; on_behalf_of: string | null };
 type Notification = { editors: Editor[] };
-type DssMode = 'hold_snapshot' | 'hold_notification' | 'fail_notification' | 'legacy';
+type DssMode = 'fail_access' | 'hold_snapshot' | 'hold_notification' | 'fail_notification' | 'legacy';
 type HeldRequest = { documentId: string; response: ServerResponse };
 type Client = Awaited<ReturnType<typeof connect>>;
 let mf: Miniflare;
 let server: Server;
+const grants = new Map<string, Map<string | null, string | null>>();
 const notifications = new Map<string, Notification[]>();
 const rawNotifications = new Map<string, Partial<Notification>[]>();
 const snapshots = new Map<string, Uint8Array[]>();
@@ -33,6 +34,17 @@ beforeAll(async () => {
       // Disposing Miniflare can cancel an in-flight lifecycle notification.
       if (req.aborted) return;
       throw error;
+    }
+    const room = req.url?.match(/^\/internal\/documents\/([^/]+)\/sync-access$/);
+    if (room) {
+      if (req.headers['x-document-storage-service-auth-key'] !== 'local') return void res.writeHead(401).end();
+      if (modes.get(room[1]) === 'fail_access') return void res.writeHead(503).end();
+      const users: (string | null)[] = JSON.parse(Buffer.concat(chunks).toString());
+      const levels = grants.get(room[1]);
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(
+        users.map(user => [user, levels?.has(user) ? levels.get(user) : 'owner']),
+      ));
+      return;
     }
     const match = req.url?.match(/\/documents\/([^/]+)\/(snapshot|sync-content-updated)$/);
     if (match) {
@@ -322,3 +334,53 @@ it('retries with the legacy empty body only when older DSS rejects editor fields
     {},
   ]);
 }, 20_000);
+
+function closed(client: Client) {
+  return new Promise<number>(resolve => {
+    client.getWebSocket().addEventListener('close', event => resolve(event.code), { once: true });
+  });
+}
+
+it.each(['macro|editor@example.com', null])('stops delivery to removed peer %s while other users keep editing', async (user) => {
+  const id = await seed();
+  const owner = await connect(id, 'macro|owner@example.com');
+  const former = await connect(id, user);
+  const other = await connect(id, 'macro|viewer@example.com', undefined, 'view');
+  grants.set(id, new Map([[user, null]]));
+  await edit(owner);
+  await receiveUpdate(other);
+  expect(other.doc.getText('content').toString()).toContain('Accepted body edit');
+  await edit(owner);
+  await receiveUpdate(other);
+  await expect(former.waitForNextMessage(250)).rejects.toThrow('Timed out waiting');
+});
+
+it('refuses reconnect with a valid signature after removal', async () => {
+  const id = await seed();
+  const user = 'macro|editor@example.com';
+  const token = tokenFor(id, user);
+  const former = await connect(id, user);
+  former.getWebSocket().close();
+  grants.set(id, new Map([[user, null]]));
+  const response = await mf.dispatchFetch(`http://localhost/document/${id}/connect?token=${token}`, {
+    headers: { Upgrade: 'websocket' },
+  });
+  expect(response.status).toBe(403);
+});
+
+it.each([
+  { mode: 'downgrade', code: 1008 },
+  { mode: 'outage', code: 1011 },
+])('rejects a writer before importing its edit during $mode', async ({mode, code}) => {
+  const id = await seed();
+  const user = 'macro|editor@example.com';
+  const editor = await connect(id, user);
+  const disconnected = closed(editor);
+  if (mode === 'outage') modes.set(id, 'fail_access');
+  else grants.set(id, new Map([[user, 'view']]));
+  editor.send(FromPeer.fromPeerUpdate({ updates: [change(editor)], id: crypto.randomUUID() }).encode());
+  expect(await disconnected).toBe(code);
+  modes.delete(id);
+  const reader = await connect(id, user, undefined, 'view');
+  expect(reader.doc.getText('content').toString()).toBe('Original content');
+});
